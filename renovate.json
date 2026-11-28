@@ -20,7 +20,16 @@
     },
     {
       "customType": "regex",
-<<<<<<< before updating
+      "description": "Track the workflows' annotated env pins, such as the Renovate validator's (ADR 026 in todofixthis/cookiecutter-py).",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[A-Z0-9_]+: (?<currentValue>\\S+)"
+      ]
+    },
+    {
+      "customType": "regex",
       "description": "Update the bundled Dockerfiles' annotated ARG version pins",
       "managerFilePatterns": [
         "/^images/[^/]+\\.Dockerfile$/"
@@ -93,15 +102,6 @@
         "``PYTHON_VERSION``\\n\\s+- ``(?<currentValue>[^`]+)``"
       ],
       "versioningTemplate": "python"
-=======
-      "description": "Track the workflows' annotated env pins, such as the Renovate validator's (ADR 026 in todofixthis/cookiecutter-py).",
-      "managerFilePatterns": [
-        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
-      ],
-      "matchStrings": [
-        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[A-Z0-9_]+: (?<currentValue>\\S+)"
-      ]
->>>>>>> after updating
     }
   ],
   "extends": [
