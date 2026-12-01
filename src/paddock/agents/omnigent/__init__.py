@@ -121,7 +121,7 @@ class OmnigentClaudeAgent(BaseAgent):
         except OSError as error:
             raise PaddockEnvironmentError(
                 f"[agent.server] paddock cannot use its state directory under "
-                f"{HostState.home(os.environ)}: {error.strerror}"
+                f"{HostState.home(os.environ)}: {error.strerror or error}"
             ) from error
 
     def _prepare(self, connection: ServerConnection) -> dict[str, VolumeSpec]:

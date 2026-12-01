@@ -43,7 +43,8 @@ class DockerMountCheck:
         Raises:
             PaddockEnvironmentError: If ``docker ps`` fails, or ``docker
                 inspect`` fails on every attempt, neither of which may
-                be read as a free directory.
+                be read as a free directory; or if there is no ``docker``
+                to run.
         """
         for _ in range(self.ATTEMPTS):
             listing = self._docker("ps", "-q")
@@ -63,10 +64,21 @@ class DockerMountCheck:
 
     @staticmethod
     def _docker(*arguments: str) -> subprocess.CompletedProcess[str]:
-        """Run one ``docker`` command, capturing what it prints."""
-        return subprocess.run(
-            ["docker", *arguments], capture_output=True, text=True, check=False
-        )
+        """Run one ``docker`` command, capturing what it prints.
+
+        Raises:
+            PaddockEnvironmentError: If there is no ``docker`` to run. It
+                is raised here so that the missing program is not taken
+                for a missing file of paddock's own.
+        """
+        try:
+            return subprocess.run(
+                ["docker", *arguments], capture_output=True, text=True, check=False
+            )
+        except FileNotFoundError as error:
+            raise PaddockEnvironmentError(
+                "[docker] docker was not found on PATH."
+            ) from error
 
     @staticmethod
     def _host_paths(inspected: str) -> set[str]:
