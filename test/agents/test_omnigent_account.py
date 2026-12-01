@@ -139,10 +139,10 @@ def test_a_refused_admin_stops_the_run_with_the_recovery(
     with pytest.raises(PaddockEnvironmentError) as exc:
         _account(omnigent, tmp_path, admin_password="not-the-admins").login()
     assert str(exc.value) == (
-        "[agent.server] Paddock cannot sign in to the Omnigent server: its "
-        '"paddock" account\'s password is not the one in '
-        f"{tmp_path / 'account.json'}, and the server was recreated since its "
-        "data was made. Remove the server and its data, then run again: "
+        "[agent.server] paddock cannot sign in to the Omnigent server as its "
+        '"paddock" account, and cannot repair the account: the server was '
+        "recreated since its data was made, so paddock no longer holds its "
+        "admin password. Remove the server and its data, then run again: "
         "docker rm -f paddock-server-omnigent && "
         "docker volume rm paddock-server-omnigent-data"
     )

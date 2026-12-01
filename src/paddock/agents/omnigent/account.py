@@ -83,11 +83,11 @@ class OmnigentAccount:
         admin = self._api.login(self._admin_username, self._admin_password)
         if admin is None:
             raise PaddockEnvironmentError(
-                f"[agent.server] Paddock cannot sign in to the Omnigent "
-                f'server: its "{self.USERNAME}" account\'s password is not '
-                f"the one in {self._password_path}, and the server was "
-                f"recreated since its data was made. Remove the server and "
-                f"its data, then run again: docker rm -f "
+                f"[agent.server] paddock cannot sign in to the Omnigent "
+                f'server as its "{self.USERNAME}" account, and cannot repair '
+                f"the account: the server was recreated since its data was "
+                f"made, so paddock no longer holds its admin password. "
+                f"Remove the server and its data, then run again: docker rm -f "
                 f"paddock-server-omnigent && docker volume rm "
                 f"paddock-server-omnigent-data"
             )

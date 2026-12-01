@@ -113,9 +113,19 @@ class OmnigentClaudeAgent(BaseAgent):
 
         Raises:
             PaddockEnvironmentError: If the server refuses paddock, gives
-                no answer, or Docker cannot say which directories are in
-                use.
+                no answer, Docker cannot say which directories are in use,
+                or the state directory cannot be written.
         """
+        try:
+            return self._prepare(connection)
+        except OSError as error:
+            raise PaddockEnvironmentError(
+                f"[agent.server] paddock cannot use its state directory under "
+                f"{HostState.home(os.environ)}: {error.strerror}"
+            ) from error
+
+    def _prepare(self, connection: ServerConnection) -> dict[str, VolumeSpec]:
+        """Do the work of :meth:`prepare_run`, letting file errors escape."""
         # The real path, so that the path given to ``docker run`` is the
         # one ``docker ps`` is asked about: its filter matches a mount's
         # source by exact spelling only.
