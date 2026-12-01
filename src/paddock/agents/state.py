@@ -1,3 +1,6 @@
+import contextlib
+import os
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -30,3 +33,37 @@ class HostState:
         for private in (directory.parent, directory):
             private.mkdir(mode=0o700, exist_ok=True)
         return directory
+
+    @staticmethod
+    def write_private(path: Path, text: str) -> None:
+        """Write a file holding a credential, replacing any already there.
+
+        The text goes to a temporary file beside the target, created with
+        mode ``0600`` and so never readable by another user, which then
+        takes the target's place by rename. A reader therefore sees the
+        old file or the whole new one, and the rename needs only the
+        directory to be writable: it replaces a file this user could not
+        write, such as one a container's root left behind.
+
+        Args:
+            path: The file to write, in a directory that exists.
+            text: Its whole content.
+
+        Raises:
+            OSError: If the file cannot be written or moved into place.
+                The temporary file is removed.
+        """
+        # ``mkstemp`` creates the file 0600 whatever the umask.
+        descriptor, temporary = tempfile.mkstemp(
+            dir=path.parent, prefix=f".{path.name}."
+        )
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(text)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, path)
+        except BaseException:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temporary)
+            raise
