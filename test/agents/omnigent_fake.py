@@ -4,7 +4,8 @@ It answers with the statuses and reply shapes of omnigent 0.23.0's
 ``server/routes/accounts_auth.py``: an account's id is its username, a
 login is refused with 401 whether the user is unknown or the password is
 wrong, a taken name is 409 without spending the invite, and an admin
-route without an admin's token is 403.
+route without an admin's token is 403. ``GET /health`` answers 200 to
+anyone, as the real server's does.
 """
 
 import json
@@ -121,6 +122,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def _route(self, route: str, body: Any) -> tuple[int, Any]:
+        if route == "GET /health":
+            return 200, {"status": "ok"}
         if route == "POST /auth/login":
             return self._login(body)
         if route == "GET /auth/me":
