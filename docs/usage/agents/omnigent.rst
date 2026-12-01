@@ -32,11 +32,13 @@ Omnigent support is a beta in this release, developed against Omnigent 0.23.0. C
 by hand, not in CI:
 
 - On Docker Desktop for macOS (Apple silicon): the published server image and a full
-  turn through ``omnigent claude``.
+  turn through ``omnigent claude``, with the containers set up by hand as paddock sets
+  them up, before paddock's own support was written.
 - On rootful Docker on Linux: paddock's account and run-directory handling, against a
   pip-installed server and a stub in place of the client.
 
-Not yet exercised: the bundled image beyond CI's build and smoke test, a full turn on
+Not yet exercised: paddock itself starting the published server image and a real
+client, the bundled image beyond CI's build and smoke test, a full turn on
 rootful Docker on Linux, and sessions long enough for a token to be refreshed.
 
 A run with this agent needs Docker Engine 25.0 or newer, client and daemon, as any agent
