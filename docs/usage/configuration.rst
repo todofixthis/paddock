@@ -487,6 +487,10 @@ Each bundled agent has a page of its own:
      - OpenCode's client: ``opencode --server …``
      - ``opencode``
      - :doc:`The opencode Agent </usage/agents/opencode>`
+   * - ``"omnigent-claude"``
+     - Omnigent's client, running Claude Code: ``omnigent claude --server …``
+     - ``omnigent``
+     - :doc:`The omnigent-claude Agent </usage/agents/omnigent>`
 
 The agent decides the command, any extra mounts, the ``AGENT`` build argument passed
 when paddock :ref:`builds the image <usage-configuration-builddockerfile>` (``none`` for
@@ -498,7 +502,7 @@ the run and lists the installed agents:
 
 ::
 
-   [agent] Unknown agent "claud"; installed agents: claude, false, opencode
+   [agent] Unknown agent "claud"; installed agents: claude, false, omnigent-claude, opencode
 
 Use ``false`` to explore an image or debug it. With :ref:`build.dockerfile
 <usage-configuration-builddockerfile>` set, though, a rebuild under ``false`` tags the
@@ -641,8 +645,9 @@ where an agent's package is missing. Check the spelling if you see it unexpected
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
 Settings for an agent's server: the long-lived container every project's client connects
-to. Of the bundled agents only :doc:`opencode </usage/agents/opencode>` has one, and its
-page is the place to start.
+to. Of the bundled agents, :doc:`opencode </usage/agents/opencode>` and
+:doc:`omnigent-claude </usage/agents/omnigent>` have one, named ``opencode`` and
+``omnigent``; each agent's page is the place to start.
 
 -  **Type:** table with keys ``build``, ``image``, ``port`` and ``volumes``
 -  **Default:** none
@@ -673,7 +678,7 @@ page is the place to start.
        ``AGENT`` argument (``opencode`` for ``opencode``).
    * - ``image``
      - non-empty string
-     - the server's own, if it has one; ``opencode`` has none
+     - the server's own, if it has one: ``omnigent`` has, ``opencode`` has none
      - The image the server runs. Separate from the top-level :ref:`image
        <usage-configuration-image>`, which the client runs.
    * - ``port``
@@ -833,8 +838,8 @@ paddock runs:
 <usage-configuration-buildcontext>` have no effect without this one.
 
 To start from a bundled Dockerfile, copy your agent's from `images/
-<https://github.com/todofixthis/paddock/tree/main/images>`__: ``claude.Dockerfile`` or
-``opencode.Dockerfile``. For what any image needs to work with paddock, see :doc:`Custom
+<https://github.com/todofixthis/paddock/tree/main/images>`__: ``claude.Dockerfile``,
+``omnigent-claude.Dockerfile`` or ``opencode.Dockerfile``. For what any image needs to work with paddock, see :doc:`Custom
 Docker Images </usage/docker-images>`.
 
 .. code:: toml
@@ -1377,3 +1382,40 @@ e.g. ``opencode``.
    A warning: the run goes ahead against the server as it is. Its image, port or mounts
    differ from your config. Run the command when you are ready to end every project's
    sessions in progress; the next run creates the server from your settings.
+
+``[agent.server] No answer from the server at 127.0.0.1:<port>: …``
+   The ``omnigent`` server stopped answering between becoming ready and the client
+   signing in; the text after the colon says whether the request timed out, was refused
+   or failed. ``docker logs paddock-server-omnigent`` shows what the server is doing.
+   Run again.
+
+``[agent.server] The Omnigent server answered <route> with status <status>.``
+   The ``omnigent`` server gave an answer paddock has no use for while signing in.
+   Nothing was changed. Read ``docker logs paddock-server-omnigent``, then run again.
+   ``… with a reply paddock does not understand.`` is the same for an answer of the
+   wrong shape: check that the server's image and the client's are at one Omnigent
+   release.
+
+``[agent.server] Paddock cannot sign in to the Omnigent server: its "paddock" account's password is not the one in …/account.json, and the server was recreated since its data was made. Remove the server and its data, then run again: docker rm -f paddock-server-omnigent && docker volume rm paddock-server-omnigent-data``
+   The server accepts neither the stored password nor the one paddock would reset it
+   with. See :ref:`Recovering from a sign-in error <usage/agents/omnigent:Recovering
+   from a sign-in error>` before running the command, which discards the server's
+   database.
+
+``[agent.server] The Omnigent server's "paddock" account was created by something else while paddock was creating it. Run again.``
+   Another process registered the account between paddock's check and its own attempt.
+   Run again; the next run resets the account's password and signs in.
+
+``[agent.server] The Omnigent server refused the password it had just accepted for its "paddock" account. Run again.``
+   The account was changed between paddock setting its password and signing in with it.
+   Run again.
+
+``[agent.server] Paddock cannot tell whether a running container uses <directory>: docker ps exited with status <status>.``
+   paddock asks Docker whether a container still mounts a run directory before giving
+   it to a run, and ``docker ps`` failed. Check the Docker daemon is running, then run
+   again.
+
+``docker: Error response from daemon: Duplicate mount point: /root/.omnigent``
+   Docker's own message, from the client's ``docker run``. A :ref:`volumes
+   <usage-configuration-volumes>` entry mounts at ``/root/.omnigent``, where paddock
+   mounts the ``omnigent-claude`` client's run directory. Remove the entry.
