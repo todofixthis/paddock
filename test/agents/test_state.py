@@ -53,6 +53,18 @@ def test_directory_is_private_to_the_user(tmp_path: Path) -> None:
     assert stat.S_IMODE(directory.parent.stat().st_mode) == 0o700
 
 
+def test_existing_directories_are_made_private(tmp_path: Path) -> None:
+    """Directories an earlier run left wider are narrowed to 0700; the home is not."""
+    directory = tmp_path / "paddock" / "omnigent"
+    directory.mkdir(parents=True)
+    for existing in (tmp_path, directory.parent, directory):
+        existing.chmod(0o755)
+    HostState.directory("omnigent", {"XDG_STATE_HOME": str(tmp_path)})
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+    assert stat.S_IMODE(directory.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(tmp_path.stat().st_mode) == 0o755
+
+
 def test_an_existing_directory_is_reused(tmp_path: Path) -> None:
     """A second call returns the same directory and keeps what is in it."""
     environ = {"XDG_STATE_HOME": str(tmp_path)}

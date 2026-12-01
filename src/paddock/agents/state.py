@@ -28,7 +28,9 @@ class HostState:
         ``XDG_STATE_HOME`` falls back to ``~/.local/state`` when unset or
         empty, and when relative, which the XDG specification says to
         ignore. The directory holds credentials, so it and paddock's own
-        directory above it are created with mode ``0700``.
+        directory above it are created with mode ``0700``, and given
+        that mode where they already exist with another. The state home
+        itself is other programs' too, and keeps its mode.
 
         Args:
             name: The directory's name: the agent whose state it holds.
@@ -43,6 +45,8 @@ class HostState:
         directory = state_home / "paddock" / name
         for private in (directory.parent, directory):
             private.mkdir(mode=0o700, exist_ok=True)
+            # ``mkdir`` leaves an existing directory's mode as it finds it.
+            private.chmod(0o700)
         return directory
 
     @staticmethod
