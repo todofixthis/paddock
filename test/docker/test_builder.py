@@ -445,3 +445,27 @@ def test_paired_network_check_allows_a_user_network_or_none(
     DockerCommandBuilder.check_paired_network(
         network, agent_key="paired", server_key="srv"
     )
+
+
+def test_run_volumes_are_mounted_last(mocker: MockerFixture, tmp_path: Path) -> None:
+    """A mount from the client's run preparation follows every other mount."""
+    mocker.patch(
+        "paddock.docker.builder.DockerCommandBuilder._container_name_available",
+        return_value=True,
+    )
+    builder = DockerCommandBuilder(
+        config={"image": "img", "volumes": {"/cfg": VolumeSpec("/cfg", "ro")}},
+        agent=make_agent(scratch_volumes={"scratch": VolumeSpec("/scratch", "rw")}),
+        workdir=tmp_path,
+        run_volumes={"/h": VolumeSpec("/c", "rw")},
+    )
+    assert builder.volumes[-1] == ("/h", VolumeSpec("/c", "rw"))
+    argv = builder.build(command=[])
+    mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
+    assert mounts[-1] == "/h:/c:rw"
+
+
+def test_no_run_volumes_by_default(mocker: MockerFixture, tmp_path: Path) -> None:
+    """A builder given no run preparation mounts only the workdir and its own."""
+    builder = _paired_builder(mocker, tmp_path)
+    assert builder.volumes == [(str(tmp_path), VolumeSpec(str(tmp_path), "rw"))]

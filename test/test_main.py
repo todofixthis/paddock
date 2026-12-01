@@ -1,7 +1,9 @@
 import logging
 import shlex
 import subprocess
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from unittest.mock import DEFAULT, Mock
 
 import pytest
 from class_registry import ClassRegistry
@@ -813,12 +815,15 @@ class _ServerRun:
         config: str = 'agent = "paired"\n',
         server: type[BaseServer] = _Srv,
         result: LaunchResult | None = None,
+        client: type[BaseAgent] | None = None,
     ) -> None:
         _write_user_config(tmp_path, 'image = "img"\n' + config)
         monkeypatch.chdir(tmp_path)
         self.agents: ClassRegistry[BaseAgent] = ClassRegistry(attr_name="AGENT_KEY")
-        self.agents.register(_Paired)
-        self.agents.register(_Plain)
+        # ``client`` takes the place of the bundled fake with the same key.
+        for agent in (_Paired, _Plain):
+            replaces = client is not None and client.AGENT_KEY == agent.AGENT_KEY
+            self.agents.register(client if replaces and client else agent)
         self.servers: ClassRegistry[BaseServer] = ClassRegistry(attr_name="SERVER_KEY")
         self.servers.register(server)
         self.workdir = tmp_path.resolve()
@@ -1085,3 +1090,127 @@ def test_dry_run_launches_with_dry_run(
     paired.version.assert_called_once()
     paired.docker.assert_not_called()
     assert len(capsys.readouterr().out.splitlines()) == 2
+
+
+_RUN_MOUNT = {"/host/run": VolumeSpec("/root/.run", "rw")}
+_SKIPPED_PREPARATION = (
+    "Dry run: skipped the client's run preparation; its mounts are not shown"
+)
+
+
+def _preparing(base: type[BaseAgent], hook: Mock) -> type[BaseAgent]:
+    """A client like ``base`` whose ``prepare_run`` hands its call to ``hook``."""
+
+    class _Preparing(base):  # type: ignore[valid-type, misc]
+        def prepare_run(
+            self, connection: ServerConnection, workdir: Path
+        ) -> Mapping[str, VolumeSpec]:
+            mounts: Mapping[str, VolumeSpec] = hook(connection, workdir)
+            return mounts
+
+    return _Preparing
+
+
+def test_paired_run_prepares_after_the_server_and_mounts_the_result(
+    mocker: MockerFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hook runs once the server is launched, and the client mounts what it names."""
+    launches_seen: list[int] = []
+    hook = Mock(return_value=_RUN_MOUNT)
+    paired = _ServerRun(mocker, tmp_path, monkeypatch, client=_preparing(_Paired, hook))
+    hook.side_effect = _record_launches(paired.launch, launches_seen)
+    assert paired.run() == 0
+    hook.assert_called_once_with(_CONNECTION, paired.workdir)
+    assert launches_seen == [1]
+    argv = paired.docker.call_args.args[0]
+    mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
+    assert mounts[-1] == "/host/run:/root/.run:rw"
+
+
+def _record_launches(launch: Mock, seen: list[int]) -> Callable[..., object]:
+    """A side effect noting how often ``launch`` had been called by then."""
+
+    def record(*args: object) -> object:
+        seen.append(launch.call_count)
+        return DEFAULT
+
+    return record
+
+
+def test_dry_run_skips_the_run_preparation_and_says_so(
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dry run never calls the hook, and logs that its mounts are missing."""
+    hook = Mock(return_value=_RUN_MOUNT)
+    paired = _ServerRun(mocker, tmp_path, monkeypatch, client=_preparing(_Paired, hook))
+    with caplog.at_level(logging.INFO, logger="paddock"):
+        assert paired.run("--dry-run") == 0
+    hook.assert_not_called()
+    assert _SKIPPED_PREPARATION in [r.getMessage() for r in caplog.records]
+    assert "/host/run" not in capsys.readouterr().out
+
+
+def test_dry_run_is_silent_about_a_client_that_prepares_nothing(
+    caplog: pytest.LogCaptureFixture,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A client that inherits the hook hides no mounts, so nothing is logged."""
+    with caplog.at_level(logging.INFO, logger="paddock"):
+        assert _ServerRun(mocker, tmp_path, monkeypatch).run("--dry-run") == 0
+    assert _SKIPPED_PREPARATION not in [r.getMessage() for r in caplog.records]
+
+
+def test_real_run_logs_no_skipped_preparation(
+    caplog: pytest.LogCaptureFixture,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real run prepared the client, so the dry-run notice does not appear."""
+    hook = Mock(return_value=_RUN_MOUNT)
+    paired = _ServerRun(mocker, tmp_path, monkeypatch, client=_preparing(_Paired, hook))
+    with caplog.at_level(logging.INFO, logger="paddock"):
+        assert paired.run() == 0
+    messages = [r.getMessage() for r in caplog.records]
+    assert _SKIPPED_PREPARATION not in messages
+    assert "Mounting /host/run -> /root/.run:rw" in messages
+
+
+def test_unpaired_client_is_never_prepared(
+    caplog: pytest.LogCaptureFixture,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A client beside a server it does not speak to has no connection to prepare."""
+    hook = Mock(return_value=_RUN_MOUNT)
+    client = _preparing(_Plain, hook)
+    unpaired = _ServerRun(
+        mocker, tmp_path, monkeypatch, config=_UNPAIRED, client=client
+    )
+    with caplog.at_level(logging.INFO, logger="paddock"):
+        assert unpaired.run() == 0
+        assert unpaired.run("--dry-run") == 0
+    hook.assert_not_called()
+    assert "/host/run:/root/.run:rw" not in unpaired.docker.call_args.args[0]
+    assert _SKIPPED_PREPARATION not in [r.getMessage() for r in caplog.records]
+
+
+def test_failed_run_preparation_exits_one_with_its_message(
+    capsys: pytest.CaptureFixture[str],
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An environment error from the hook is the report, and no client starts."""
+    hook = Mock(side_effect=PaddockEnvironmentError("[agent.server] cannot sign in"))
+    paired = _ServerRun(mocker, tmp_path, monkeypatch, client=_preparing(_Paired, hook))
+    assert paired.run() == 1
+    assert capsys.readouterr().err.strip() == "[agent.server] cannot sign in"
+    paired.docker.assert_not_called()
