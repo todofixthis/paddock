@@ -40,6 +40,8 @@ class OmnigentFake(ThreadingHTTPServer):
         self.invites_minted = 0
         # Login token to username.
         self.tokens: dict[str, str] = {}
+        # Usernames a refresh grant was issued to, in order.
+        self.refresh_grants: list[str] = []
         # Usernames whose password was reset, in order.
         self.resets: list[str] = []
         # One entry per request received.
@@ -167,6 +169,7 @@ class _Handler(BaseHTTPRequestHandler):
         reply = self._session(username)
         if body.get("issue_refresh") is True and self.server.issue_refresh:
             reply["refresh_token"] = f"refresh-{secrets.token_urlsafe(8)}"
+            self.server.refresh_grants.append(username)
         return 200, reply
 
     def _me(self) -> tuple[int, Any]:

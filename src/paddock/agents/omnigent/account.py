@@ -90,7 +90,11 @@ class OmnigentAccount:
 
     def _login_through_admin(self) -> Login:
         """Create the account or reset its password, store it, and log in."""
-        admin = self._api.login(self._admin_username, self._admin_password)
+        # The admin's token is used for this repair alone, so no refresh
+        # grant is asked for: one would outlive it by up to thirty days.
+        admin = self._api.login(
+            self._admin_username, self._admin_password, issue_refresh=False
+        )
         if admin is None:
             raise PaddockEnvironmentError(
                 f"[agent.server] paddock cannot sign in to the Omnigent "

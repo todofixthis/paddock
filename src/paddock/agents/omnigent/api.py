@@ -46,12 +46,18 @@ class OmnigentApi:
         self._base_url = base_url.rstrip("/")
         self._client = LoopbackClient(self.TIMEOUT)
 
-    def login(self, username: str, password: str) -> Login | None:
-        """Log in, asking for a refresh token too.
+    def login(
+        self, username: str, password: str, *, issue_refresh: bool = True
+    ) -> Login | None:
+        """Log in, asking for a refresh token too unless told not to.
 
         Args:
             username: The account's name.
             password: Its password.
+            issue_refresh: Whether to ask for a refresh token, which the
+                server keeps a grant for, good for up to thirty days.
+                Pass ``False`` for a login whose token is used at once
+                and thrown away.
 
         Returns:
             The login, or ``None`` if the server refused it (401), which
@@ -65,7 +71,11 @@ class OmnigentApi:
         status, reply = self._client.request(
             "POST",
             f"{self._base_url}/auth/login",
-            json={"issue_refresh": True, "password": password, "username": username},
+            json={
+                "issue_refresh": issue_refresh,
+                "password": password,
+                "username": username,
+            },
         )
         if status == 401:
             return None

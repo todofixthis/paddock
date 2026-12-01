@@ -48,6 +48,17 @@ def test_login_asks_for_a_refresh_token(omnigent: OmnigentFake) -> None:
     }
 
 
+def test_login_can_decline_a_refresh_token(omnigent: OmnigentFake) -> None:
+    """A login told not to ask sends the flag as false, and no grant is minted."""
+    api = OmnigentApi(omnigent.url)
+    login = api.login(ADMIN_USERNAME, ADMIN_PASSWORD, issue_refresh=False)
+    assert login is not None
+    assert login.refresh_token is None
+    [request] = omnigent.requests
+    assert request["body"]["issue_refresh"] is False
+    assert omnigent.refresh_grants == []
+
+
 def test_login_without_a_refresh_token_in_the_reply(omnigent: OmnigentFake) -> None:
     """A server that issued no refresh grant still logs in, with no refresh."""
     omnigent.issue_refresh = False
