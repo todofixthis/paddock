@@ -1415,6 +1415,19 @@ e.g. ``opencode``.
    it to a run, and ``docker ps`` failed. Check the Docker daemon is running, then run
    again.
 
+``[agent.server] paddock cannot tell whether a running container uses <directory>: docker inspect exited with status <status>.``
+   The same check, failing at its second step, which reads each running container's
+   mounts. Check the Docker daemon is running, then run again.
+
+``[docker] docker was not found on PATH.``
+   paddock could not run ``docker`` to make that check. Install Docker, or fix
+   ``PATH``.
+
+``[agent.server] paddock changed the password of the Omnigent server's "paddock" account but could not store it in <path>/account.json: <reason>. Once paddock can write to <path>, running again will reset the password again, which signs out every running client.``
+   paddock reset the account's password and then failed to write it down, so no
+   client can sign in until a run stores a new one. Fix the cause the message names,
+   then run again.
+
 ``[agent.server] paddock cannot use its state directory under <path>: <reason>``
    paddock could not create or write its files for Omnigent under ``<path>``, which is
    ``$XDG_STATE_HOME`` or ``~/.local/state``. Fix the cause the message names, then
