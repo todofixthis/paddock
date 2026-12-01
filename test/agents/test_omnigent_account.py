@@ -130,6 +130,15 @@ def test_an_unreadable_file_counts_as_no_file(
     assert _stored(tmp_path)["username"] == "paddock"
 
 
+def test_the_admin_login_mints_no_refresh_grant(
+    omnigent: OmnigentFake, tmp_path: Path
+) -> None:
+    """Only the account clients use is given a grant: the admin's is never used."""
+    login = _account(omnigent, tmp_path).login()
+    assert login.refresh_token is not None
+    assert omnigent.refresh_grants == ["paddock"]
+
+
 def test_a_refused_admin_stops_the_run_with_the_recovery(
     omnigent: OmnigentFake, tmp_path: Path
 ) -> None:
