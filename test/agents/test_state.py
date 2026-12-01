@@ -60,3 +60,39 @@ def test_an_existing_directory_is_reused(tmp_path: Path) -> None:
     (first / "account.json").write_text("{}")
     assert HostState.directory("omnigent", environ) == first
     assert (first / "account.json").read_text() == "{}"
+
+
+@pytest.mark.usefixtures("open_umask")
+def test_write_private_creates_the_file_for_the_user_alone(tmp_path: Path) -> None:
+    """The file holds the text and is 0600 under a umask that would allow more."""
+    path = tmp_path / "account.json"
+    HostState.write_private(path, "secret")
+    assert path.read_text() == "secret"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_write_private_replaces_a_read_only_file(tmp_path: Path) -> None:
+    """A file the user cannot write is replaced by rename, not written into."""
+    path = tmp_path / "auth_tokens.json"
+    path.write_text("old")
+    path.chmod(0o400)
+    HostState.write_private(path, "new")
+    assert path.read_text() == "new"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_write_private_leaves_nothing_else_behind(tmp_path: Path) -> None:
+    """The temporary file is gone and the directory's other files are as before."""
+    (tmp_path / "other").write_text("kept")
+    HostState.write_private(tmp_path / "account.json", "secret")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["account.json", "other"]
+    assert (tmp_path / "other").read_text() == "kept"
+
+
+def test_write_private_removes_its_temporary_file_on_failure(tmp_path: Path) -> None:
+    """A write that cannot be moved into place leaves no copy of the secret."""
+    # A directory cannot be replaced by a file, so the rename fails.
+    (tmp_path / "account.json").mkdir()
+    with pytest.raises(OSError):
+        HostState.write_private(tmp_path / "account.json", "secret")
+    assert [p.name for p in tmp_path.iterdir()] == ["account.json"]
