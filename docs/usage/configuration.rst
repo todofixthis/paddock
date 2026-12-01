@@ -1423,4 +1423,5 @@ e.g. ``opencode``.
 ``docker: Error response from daemon: Duplicate mount point: /root/.omnigent``
    Docker's own message, from the client's ``docker run``. A :ref:`volumes
    <usage-configuration-volumes>` entry mounts at ``/root/.omnigent``, where paddock
-   mounts the ``omnigent-claude`` client's run directory. Remove the entry.
+   mounts the ``omnigent-claude`` client's run directory, or, when the path named is
+   ``/root/.claude``, where it mounts that client's config volume. Remove the entry.

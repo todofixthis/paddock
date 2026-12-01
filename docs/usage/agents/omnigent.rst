@@ -12,17 +12,32 @@ one server that their hosts connect to. paddock runs it in two containers:
   ``omnigent claude``. It holds the project, Claude Code and its sign-in, and every
   process the agent starts, and is removed when you quit.
 
-Omnigent support is a beta in this release. It was developed against Omnigent 0.23.0,
-and these have not been exercised widely:
+.. caution::
 
-- paddock's own client against the published server image, through a full turn and
-  Claude Code's first sign-in. Each step was checked by hand on one workstation before
-  the client was written; none runs in CI.
-- Rootful Docker on Linux, where a client leaves root-owned files in its :ref:`run
-  directory <usage/agents/omnigent:Signing in and where state lives>`. paddock's writes
-  there are built not to need the files' ownership, but have not been run on such a
-  host.
-- Two clients refreshing one Claude Code sign-in at once.
+   **Projects are not isolated from one another**
+
+   The sandbox still separates the agent from your host: it reaches only what the
+   client's container mounts. It does not separate one project's agent from another's:
+
+   - **Every client signs in to the server as one account.** An agent in one project can
+     run a shell in another project's running session, with that project's workdir and
+     mounts.
+   - **Every client shares one Claude Code config volume.** An agent can read other
+     projects' transcripts there, and write settings and hooks that take effect in every
+     later session, in any project.
+
+   Run this agent only in projects you would let reach each other.
+
+Omnigent support is a beta in this release, developed against Omnigent 0.23.0. Checked
+by hand, not in CI:
+
+- On Docker Desktop for macOS (Apple silicon): the published server image and a full
+  turn through ``omnigent claude``.
+- On rootful Docker on Linux: paddock's account and run-directory handling, against a
+  pip-installed server and a stub in place of the client.
+
+Not yet exercised: the bundled image beyond CI's build and smoke test, a full turn on
+rootful Docker on Linux, and sessions long enough for a token to be refreshed.
 
 A run with this agent needs Docker Engine 25.0 or newer, client and daemon, as any agent
 with a server does.
@@ -37,20 +52,37 @@ checkout of `paddock <https://github.com/todofixthis/paddock>`__:
 
    docker build -t paddock-omnigent-claude:latest -f images/omnigent-claude.Dockerfile images
 
-Then, in your user config (``~/.config/paddock/config.toml``), choose the agent and name
-the image:
+Then choose the agent and name the image for each project that is to use it, in your
+user config (``~/.config/paddock/config.toml``). The key is the project's path, written
+in full:
 
 .. code:: toml
 
+   [projects."/home/alice/code/widgets"]
    agent = "omnigent-claude"
    image = "paddock-omnigent-claude:latest"
 
-Nothing else is required. The server has a default image, Omnigent's published
-``ghcr.io/omnigent-ai/omnigent-server`` at the release the bundled Dockerfile installs,
-and needs no mounts.
+For one run, pass ``--agent=omnigent-claude --image=paddock-omnigent-claude:latest``
+instead. The same two keys at the top level of the file switch every project to
+Omnigent, and so let every project reach every other.
 
-``paddock --dry-run`` checks the config without starting anything and prints the two
-commands a real run would execute, the server's then the client's:
+The server needs no settings: it has a default image, Omnigent's published
+``ghcr.io/omnigent-ai/omnigent-server`` at the release the bundled Dockerfile installs,
+and no mounts.
+
+If a :ref:`build.dockerfile <usage-configuration-builddockerfile>` applies to the
+project, it must be ``images/omnigent-claude.Dockerfile``. paddock passes each build
+``AGENT=omnigent-claude``, which the bundled ``claude.Dockerfile`` rejects, failing the
+build with ``Unknown agent: omnigent-claude``. Set the project's own:
+
+.. code:: toml
+
+   [projects."/home/alice/code/widgets".build]
+   dockerfile = "~/src/paddock/images/omnigent-claude.Dockerfile"
+
+``paddock --dry-run``, in the project, checks the config without starting anything and
+prints the commands a real run would execute: the server's, unless a server is already
+running, then the client's:
 
 ::
 
@@ -75,8 +107,8 @@ Claude Code starts logged out. Type ``/login`` inside it and follow its prompts.
 sign-in is stored in a Docker volume, so later runs, in any project, start signed in.
 
 Your host's Claude Code config is not used: neither ``~/.claude`` nor ``~/.claude.json``
-is mounted, so settings, sessions and sign-in are separate from the host's and from the
-:doc:`claude agent's </usage/agents/claude>`.
+is mounted, so settings, plugins, sessions and sign-in are separate from the host's and
+from the :doc:`claude agent's </usage/agents/claude>`.
 
 What the agent can reach
 ------------------------
@@ -89,23 +121,7 @@ The agent works in the client's container, so it reaches what that container mou
 - its run directory, holding the token it signs in to the server with.
 
 It also reaches the server, over the server's Docker network, as the account every
-client shares.
-
-.. caution::
-
-   **Projects are not isolated from one another**
-
-   The sandbox still separates the agent from your host: it reaches only what the
-   client's container mounts. It does not separate one project's agent from another's:
-
-   - **Every client signs in to the server as one account.** An agent in one project can
-     run a shell in another project's running session, with that project's workdir and
-     mounts.
-   - **Every client shares one Claude Code config volume.** An agent can read other
-     projects' transcripts there, and write settings and hooks that take effect in every
-     later session, in any project.
-
-   Run this agent only in projects you would let reach each other.
+client shares: hence the caution at the top of this page.
 
 The server's admin password never reaches a client, so an agent cannot create or remove
 accounts.
@@ -168,16 +184,18 @@ one that created the database; after that, see :ref:`Recovering from a sign-in e
 one host account share the state directory, and their servers would reset the password
 in turn.
 
-``docker volume prune -a`` removes either volume when no container holds it: the config
-volume, and your Claude Code sign-in with it, whenever no client is running.
+``docker volume prune -a`` removes either volume when no container holds it. The config
+volume goes whenever no client is running: ``/login`` again on the next run. The data
+volume goes only once the server has been removed, and the next run then creates a new
+server and a new account by itself.
 
 Two clients at once
 -------------------
 
-Start paddock in a second project while the first is running: each run gets a run
-directory and a container of its own, and both connect to the one server. Both use the
-one account and the one config volume, so the :ref:`caution above
-<usage/agents/omnigent:What the agent can reach>` applies between them.
+Start paddock in a second project, or in a second terminal in the same project, while
+the first is running: each run gets a run directory and a container of its own, and both
+connect to the one server. A second container in one project takes a numeric suffix,
+``paddock-widgets-omnigent-claude-1``.
 
 The server and its web interface
 --------------------------------
@@ -189,13 +207,15 @@ run that finds its image or port different from your config uses it as it is and
 naming the command that recreates it. That happens after a paddock upgrade that moves
 the default image; rebuild the client's image then too, so the two stay at one release.
 
-Recreating the server keeps the accounts and your sign-in, which are in the volumes, as
-long as ``account.json`` is intact.
+``docker rm -f paddock-server-omnigent`` cuts every running client off from the server.
+Whether a client recovers once the next run has created a new server is untested, so
+quit and restart them. The accounts and your sign-in are in the volumes and carry
+across, as long as ``account.json`` is intact.
 
 The server publishes port 8000 on your machine's loopback address only, at a port Docker
 assigns; each run logs it as ``Server: omnigent (http://127.0.0.1:<port>)``. Omnigent's
-web interface is at that address. Sign in to it as ``paddock`` with the password in
-``account.json``. To fix the port, set it and recreate the server:
+web interface is at that address; ``docker port paddock-server-omnigent 8000`` prints it
+again. Sign in as ``paddock`` with the password in ``account.json``. To fix the port, set it and recreate the server:
 
 .. code:: toml
 
@@ -220,8 +240,9 @@ It means ``account.json`` was lost, or belongs to another server, and the server
 container has been recreated since its database was made: the admin password is fixed
 when the database is created, and paddock mints a new one with each container.
 
-Run the printed command. It ends every project's sessions in progress and discards the
-server's database. The next run creates a new server and account. Your Claude Code
+Run the printed command. It cuts every running client off and discards the server's own
+data: its accounts and its session records. The next run creates a new server and
+account. Your Claude Code
 sign-in is in the other volume, and survives.
 
 For the other messages a run can stop with, see :ref:`Agent servers
@@ -257,13 +278,15 @@ Both follow the ``--server`` flag paddock adds:
 --example``, where ``--example`` stands for an argument of Omnigent's. See :ref:`agents.\<name>.extra_args
 <usage-configuration-agentsnameextra_args>` for how sources combine.
 
-Do not mount anything at ``/root/.omnigent``. paddock mounts the run directory there,
-and Docker refuses a :ref:`volumes <usage-configuration-volumes>` entry at the same path
-as a duplicate:
+Do not mount anything at ``/root/.omnigent`` or ``/root/.claude``. paddock mounts the
+run directory and the config volume there, and Docker refuses a :ref:`volumes
+<usage-configuration-volumes>` entry at either path as a duplicate, so the host's
+``~/.claude`` cannot stand in for the config volume. A top-level entry written for the
+``claude`` agent does this in an Omnigent project:
 
 ::
 
-   docker: Error response from daemon: Duplicate mount point: /root/.omnigent
+   docker: Error response from daemon: Duplicate mount point: /root/.claude
 
 The client cannot run without its server, and a paired run joins the server's network;
 :ref:`the opencode agent's page <usage/agents/opencode:Arguments and commands>`
@@ -281,8 +304,16 @@ Quit every client first, since a running one holds the config volume. Then:
    docker network rm paddock-server-omnigent
    # The server's database, and Claude Code's config with your sign-in
    docker volume rm paddock-server-omnigent-data paddock-client-claude-config
-   # The account's password and the run directories
-   rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/paddock/omnigent"
+   # The account's password and the run directories. If XDG_STATE_HOME is set, they are
+   # under "$XDG_STATE_HOME/paddock/omnigent" instead
+   rm -rf ~/.local/state/paddock/omnigent
+   # The images: the client's, under the tag you built, and the server's
+   docker image rm paddock-omnigent-claude:latest
+   docker image ls ghcr.io/omnigent-ai/omnigent-server
 
-Under rootful Docker on Linux the last command may need ``sudo``, for files a client
-left in a run directory as root.
+Remove the server's image by the tag the last command lists, then delete the ``agent``,
+``image`` and ``build`` lines you added to your user config, and any
+``[agents.omnigent.server]`` or ``[agents.omnigent-claude]`` table.
+
+Under rootful Docker on Linux the ``rm -rf`` may need ``sudo``, for files a client left
+in a run directory as root.
