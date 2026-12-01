@@ -127,8 +127,8 @@ class OmnigentClaudeAgent(BaseAgent):
     def _prepare(self, connection: ServerConnection) -> dict[str, VolumeSpec]:
         """Do the work of :meth:`prepare_run`, letting file errors escape."""
         # The real path, so that the path given to ``docker run`` is the
-        # one ``docker ps`` is asked about: its filter matches a mount's
-        # source by exact spelling only.
+        # one the mounted-check asks about: it compares a container's
+        # binds with the directory by exact spelling only.
         state_dir = HostState.directory(self.STATE_NAME, os.environ).resolve()
         account = OmnigentAccount(
             OmnigentApi(connection.host_url),

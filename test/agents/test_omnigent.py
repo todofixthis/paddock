@@ -313,19 +313,20 @@ def test_prepare_run_stops_when_the_server_refuses_the_admin(
 def test_the_default_mounted_check_asks_docker(
     omnigent: OmnigentFake, state_dir: Path, tmp_path: Path, mocker: MockerFixture
 ) -> None:
-    """A client built with no arguments asks ``docker ps`` about its directory."""
-    docker = mocker.patch(
+    """A client built with no arguments skips a directory docker reports bound."""
+    first = (state_dir / "runs" / "1").resolve()
+    mocker.patch(
         "paddock.agents.omnigent.rundirs.subprocess.run",
-        return_value=subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+        side_effect=[
+            subprocess.CompletedProcess([], 0, stdout="706fd8493160\n", stderr=""),
+            subprocess.CompletedProcess(
+                [], 0, stdout=f'["{first}:/root/.omnigent:rw"]\n', stderr=""
+            ),
+            subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+        ],
     )
     (run_dir,) = OmnigentClaudeAgent().prepare_run(_connection(omnigent.url), tmp_path)
-    assert docker.call_args.args[0] == [
-        "docker",
-        "ps",
-        "-q",
-        "--filter",
-        f"volume={run_dir}",
-    ]
+    assert run_dir == str(first.with_name("2"))
 
 
 def test_choosing_the_client_brings_its_server_and_default_image(
