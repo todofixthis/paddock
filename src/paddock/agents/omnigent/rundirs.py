@@ -14,11 +14,22 @@ from paddock.config.errors import PaddockEnvironmentError
 class DockerMountCheck:
     """Says whether a running container mounts a host directory.
 
-    It asks ``docker ps`` with a ``volume`` filter, which matches a bind
-    mount's source only where the path is exactly the one the container
-    was started with: a trailing slash or a different spelling of the
-    same directory matches nothing. Give it the path paddock mounts.
+    It compares the directory with the binds each running container was
+    started with, which Docker keeps as they were passed. A mount's
+    reported source is not asked for: Docker Desktop may spell it another
+    way, and a filter on it would then match nothing. The comparison is
+    of text, so a trailing slash or a different spelling of the same
+    directory matches nothing. Give it the path paddock mounts.
     """
+
+    # Prints one line for each container: its binds as a JSON list of
+    # ``host:container[:mode]``, or ``null`` where it was given none.
+    INSPECT_FORMAT = "{{json .HostConfig.Binds}}"
+
+    # How often the containers are listed and inspected before a failed
+    # inspect is an error. A container that stops between the two
+    # commands fails the inspect, and is absent from the next listing.
+    ATTEMPTS = 2
 
     def __call__(self, directory: Path) -> bool:
         """Report whether any running container mounts the directory.
@@ -30,22 +41,56 @@ class DockerMountCheck:
             ``True`` if a running container has it mounted.
 
         Raises:
-            PaddockEnvironmentError: If ``docker ps`` fails, which must
-                not be read as a free directory.
+            PaddockEnvironmentError: If ``docker ps`` fails, or ``docker
+                inspect`` fails on every attempt, neither of which may
+                be read as a free directory.
         """
-        result = subprocess.run(
-            ["docker", "ps", "-q", "--filter", f"volume={directory}"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode != 0:
-            raise PaddockEnvironmentError(
-                f"[agent.server] paddock cannot tell whether a running "
-                f"container uses {directory}: docker ps exited with status "
-                f"{result.returncode}."
+        for _ in range(self.ATTEMPTS):
+            listing = self._docker("ps", "-q")
+            if listing.returncode != 0:
+                raise self._error(directory, "docker ps", listing.returncode)
+            containers = listing.stdout.split()
+            if not containers:
+                return False
+            inspection = self._docker(
+                "inspect", "--format", self.INSPECT_FORMAT, *containers
             )
-        return bool(result.stdout.strip())
+            # A failed inspect still prints the containers it found, which
+            # says nothing of the ones it did not.
+            if inspection.returncode == 0:
+                return str(directory) in self._host_paths(inspection.stdout)
+        raise self._error(directory, "docker inspect", inspection.returncode)
+
+    @staticmethod
+    def _docker(*arguments: str) -> subprocess.CompletedProcess[str]:
+        """Run one ``docker`` command, capturing what it prints."""
+        return subprocess.run(
+            ["docker", *arguments], capture_output=True, text=True, check=False
+        )
+
+    @staticmethod
+    def _host_paths(inspected: str) -> set[str]:
+        """Return the host part of every bind ``docker inspect`` printed.
+
+        The host part is the text before the first colon: paddock runs
+        on Linux and macOS, where no host path starts with a drive
+        letter. A named volume's host part is its name, which is never
+        an absolute path and so never equals a directory.
+        """
+        return {
+            bind.partition(":")[0]
+            for line in inspected.splitlines()
+            if line.strip()
+            for bind in json.loads(line) or []
+        }
+
+    @staticmethod
+    def _error(directory: Path, command: str, status: int) -> PaddockEnvironmentError:
+        """The error for a ``docker`` command that could not answer."""
+        return PaddockEnvironmentError(
+            f"[agent.server] paddock cannot tell whether a running container "
+            f"uses {directory}: {command} exited with status {status}."
+        )
 
 
 class RunDirectories:

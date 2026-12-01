@@ -5,6 +5,7 @@ import stat
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from pytest_mock import MockerFixture
@@ -130,69 +131,155 @@ def test_a_failed_mounted_check_stops_the_run_holding_nothing(tmp_path: Path) ->
     assert RunDirectories(tmp_path, _never_mounted).take() == tmp_path / "runs" / "1"
 
 
-def _docker_ps(mocker: MockerFixture, returncode: int, stdout: str) -> None:
-    """Patch ``subprocess.run`` to answer as ``docker ps`` would."""
-    mocker.patch(
-        "subprocess.run",
-        return_value=subprocess.CompletedProcess(
-            [], returncode, stdout=stdout, stderr="daemon-detail"
-        ),
+# The ids ``docker ps -q`` prints for two running containers.
+CONTAINER_IDS = "706fd8493160\n1f0c2b6a9d3e\n"
+
+INSPECT_FORMAT = "{{json .HostConfig.Binds}}"
+
+
+def _answer(returncode: int, stdout: str = "") -> subprocess.CompletedProcess[str]:
+    """What one ``docker`` command returned."""
+    return subprocess.CompletedProcess(
+        [], returncode, stdout=stdout, stderr="daemon-detail"
     )
 
 
-def test_the_default_check_asks_docker_for_the_exact_directory(
+def _binds(*containers: list[str] | None) -> subprocess.CompletedProcess[str]:
+    """``docker inspect`` printing each container's binds, one line each."""
+    return _answer(0, "".join(f"{json.dumps(binds)}\n" for binds in containers))
+
+
+def _docker(
+    mocker: MockerFixture, *answers: subprocess.CompletedProcess[str]
+) -> MagicMock:
+    """Patch ``subprocess.run`` to give each ``docker`` command its answer in turn."""
+    return mocker.patch("subprocess.run", side_effect=list(answers))
+
+
+def test_the_default_check_is_free_when_no_container_runs(
     mocker: MockerFixture, tmp_path: Path
 ) -> None:
-    """The filter is the host path as given, which is what docker matches."""
-    run = mocker.patch(
-        "subprocess.run",
-        return_value=subprocess.CompletedProcess([], 0, stdout="", stderr=""),
-    )
-    DockerMountCheck()(tmp_path / "runs" / "1")
-    assert run.call_args.args[0] == [
-        "docker",
-        "ps",
-        "-q",
-        "--filter",
-        f"volume={tmp_path / 'runs' / '1'}",
+    """With nothing running, ``docker ps`` is the only command and nothing is mounted."""
+    run = _docker(mocker, _answer(0, "\n"))
+    assert DockerMountCheck()(tmp_path) is False
+    assert [call.args[0] for call in run.call_args_list] == [["docker", "ps", "-q"]]
+
+
+def test_the_default_check_inspects_every_running_container_at_once(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    """One ``docker inspect`` reads the binds paddock passed, for every container."""
+    run = _docker(mocker, _answer(0, CONTAINER_IDS), _binds(None, None))
+    DockerMountCheck()(tmp_path)
+    assert [call.args[0] for call in run.call_args_list] == [
+        ["docker", "ps", "-q"],
+        [
+            "docker",
+            "inspect",
+            "--format",
+            INSPECT_FORMAT,
+            "706fd8493160",
+            "1f0c2b6a9d3e",
+        ],
     ]
 
 
-def test_the_default_check_reads_output_as_mounted(
+def test_the_default_check_reads_a_bind_of_the_directory_as_mounted(
     mocker: MockerFixture, tmp_path: Path
 ) -> None:
-    """A container id in the output means a running container has the mount."""
-    _docker_ps(mocker, 0, "706fd8493160\n")
+    """A bind whose host part is the directory, with or without a mode, is a mount."""
+    _docker(
+        mocker,
+        _answer(0, CONTAINER_IDS),
+        _binds(["paddock-client-claude-config:/root/.claude:rw"], [f"{tmp_path}:/m"]),
+        _answer(0, CONTAINER_IDS),
+        _binds(None, ["/elsewhere:/e:ro", f"{tmp_path}:/root/.omnigent:rw"]),
+    )
+    assert DockerMountCheck()(tmp_path) is True
     assert DockerMountCheck()(tmp_path) is True
 
 
-def test_the_default_check_reads_no_output_as_free(
+def test_the_default_check_matches_the_host_path_exactly(
     mocker: MockerFixture, tmp_path: Path
 ) -> None:
-    """No container id means no running container has the mount."""
-    _docker_ps(mocker, 0, "\n")
+    """A sibling, the parent, a child and a container path are not the directory."""
+    directory = tmp_path / "runs" / "1"
+    _docker(
+        mocker,
+        _answer(0, CONTAINER_IDS),
+        _binds(
+            [f"{directory}0:/root/.omnigent:rw", f"{directory.parent}:/runs"],
+            [f"{directory}/child:/c:ro", f"/elsewhere:{directory}:rw"],
+        ),
+    )
+    assert DockerMountCheck()(directory) is False
+
+
+def test_the_default_check_reads_containers_without_binds_as_free(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    """A container started with no ``-v`` reports null binds, or none, and no mount."""
+    _docker(mocker, _answer(0, CONTAINER_IDS), _binds(None, []))
     assert DockerMountCheck()(tmp_path) is False
 
 
-def test_the_default_check_stops_the_run_when_docker_fails(
+def test_the_default_check_stops_the_run_when_docker_ps_fails(
     mocker: MockerFixture, tmp_path: Path
 ) -> None:
-    """A non-zero exit is an error, never read as a free directory."""
-    _docker_ps(mocker, 1, "")
-    with pytest.raises(PaddockEnvironmentError, match="docker ps"):
+    """A non-zero exit is an error naming the command, never a free directory."""
+    _docker(mocker, _answer(1))
+    with pytest.raises(PaddockEnvironmentError) as exc:
         DockerMountCheck()(tmp_path)
+    assert str(exc.value) == (
+        "[agent.server] paddock cannot tell whether a running container uses "
+        f"{tmp_path}: docker ps exited with status 1."
+    )
+
+
+def test_the_default_check_looks_again_when_a_container_has_gone(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    """An inspect failed by a container that stopped is repeated on a new listing."""
+    run = _docker(
+        mocker,
+        _answer(0, CONTAINER_IDS),
+        _answer(1, "null\n"),
+        _answer(0, "1f0c2b6a9d3e\n"),
+        _binds([f"{tmp_path}:/root/.omnigent:rw"]),
+    )
+    assert DockerMountCheck()(tmp_path) is True
+    assert run.call_args_list[-1].args[0][-2:] == [INSPECT_FORMAT, "1f0c2b6a9d3e"]
+
+
+def test_the_default_check_stops_the_run_when_docker_inspect_keeps_failing(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    """A second failed inspect is an error, and its partial output is not trusted."""
+    run = _docker(
+        mocker,
+        _answer(0, CONTAINER_IDS),
+        _answer(125),
+        _answer(0, CONTAINER_IDS),
+        _answer(125, "null\n"),
+    )
+    with pytest.raises(PaddockEnvironmentError) as exc:
+        DockerMountCheck()(tmp_path)
+    assert str(exc.value) == (
+        "[agent.server] paddock cannot tell whether a running container uses "
+        f"{tmp_path}: docker inspect exited with status 125."
+    )
+    assert run.call_count == 4
 
 
 def test_run_directories_use_the_docker_check_by_default(
     mocker: MockerFixture, tmp_path: Path
 ) -> None:
     """With no check injected, a directory docker reports mounted is skipped."""
-    mocker.patch(
-        "subprocess.run",
-        side_effect=[
-            subprocess.CompletedProcess([], 0, stdout="706fd8493160\n", stderr=""),
-            subprocess.CompletedProcess([], 0, stdout="", stderr=""),
-        ],
+    _docker(
+        mocker,
+        _answer(0, CONTAINER_IDS),
+        _binds([f"{tmp_path / 'runs' / '1'}:/root/.omnigent:rw"], None),
+        _answer(0, ""),
     )
     assert RunDirectories(tmp_path).take() == tmp_path / "runs" / "2"
 
