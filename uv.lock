@@ -966,16 +966,19 @@ wheels = [
 
 [[package]]
 name = "phx-class-registry"
-version = "5.2.2"
+version = "6.0.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/1c/8a/112b75d64bf57ce8dc561ae7e084d54a8b22c8203b5a1506afeed42520d7/phx_class_registry-5.2.2.tar.gz", hash = "sha256:c8f792b8856a6c0af990f648be108de10ed0560771555d81a0452c4627f8f489", size = 162989, upload-time = "2026-05-12T23:13:27.952Z" }
+dependencies = [
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/17/bf/3e6172307841ade6403000e11a58f9deca1480f04c45be2134177173de69/phx_class_registry-6.0.0.tar.gz", hash = "sha256:7253cc4598bb84dbd83bb83e75b6cb121bfdfba8aaa899f9d975ebefeedd35c2", size = 323118, upload-time = "2026-11-07T19:59:45.119Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/da/a2/340e189bab289045a0c0d9cd0ab3689cfc23a62fd32c8171a5c31382bb9e/phx_class_registry-5.2.2-py3-none-any.whl", hash = "sha256:38901ed17fb42a548a781e14d46b3d3b1560ead772424449a3425ee1b77a5c6f", size = 15920, upload-time = "2026-05-12T23:13:25.375Z" },
+    { url = "https://files.pythonhosted.org/packages/3d/e5/6da6d558f27752eb1672e79ce3a9675220b098221dc15086e8a2e9d51c6f/phx_class_registry-6.0.0-py3-none-any.whl", hash = "sha256:9aaac6c595d3c920a7a8ef866c0c8e912ae53bd9bfbf2cc41c2d6ef015898d95", size = 17091, upload-time = "2026-11-07T19:59:43.109Z" },
 ]
 
 [[package]]
 name = "phx-filters"
-version = "4.0.0a2"
+version = "4.0.0b1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "phx-class-registry" },
@@ -984,9 +987,9 @@ dependencies = [
     { name = "regex" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/52/f1/41f54aeab95823d27e3a87e11e4d7ed36389b26bbd28163c8ff905081f88/phx_filters-4.0.0a2.tar.gz", hash = "sha256:de7be52097a860bfca41fe4adc0380bafc0bcae895253ef6ccda83e2d929007e", size = 595613, upload-time = "2026-10-09T22:18:43.106Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/84/9b/6e5833a7fede7ccccaa903cf5af372989a432e5a21e7fd9ce3d6f89a325b/phx_filters-4.0.0b1.tar.gz", hash = "sha256:40e316091c1dfeb78e30f7b27cbeab75a9c02e367ca140562c8a2ee969eb90b1", size = 182991, upload-time = "2026-11-28T00:00:02.47Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c4/39/f6e62d9d61b1111d6828fec675ef30e287efba8abba6527accc81d24a491/phx_filters-4.0.0a2-py3-none-any.whl", hash = "sha256:70ff8c13c08a85a7bae56a4c0b1c1ffeca89d86465de1269758e5565ef2f592e", size = 53703, upload-time = "2026-10-09T22:18:31.624Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/4d/67c8781c8fe3b353ecd008318349e139538cddd0456f274046e8d43827cb/phx_filters-4.0.0b1-py3-none-any.whl", hash = "sha256:ed419180104febd0eba9e41fe30ed8a482d59768cade44483d776323dacef233", size = 55870, upload-time = "2026-11-28T00:00:00.688Z" },
 ]
 
 [[package]]
@@ -1027,7 +1030,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "phx-class-registry", specifier = ">=5.2.1,<6.0.0" },
+    { name = "phx-class-registry", specifier = ">=6.0.0,<6.1.0" },
     { name = "phx-filters", specifier = ">=4.0.0a2,<5" },
 ]
 
@@ -1146,14 +1149,14 @@ wheels = [
 
 [[package]]
 name = "python-dateutil"
-version = "2.9.0.post0"
+version = "4.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "six" },
+    { name = "tzdata" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/66/c0/0c8b6ad9f17a802ee498c46e004a0eb49bc148f2fd230864601a86dcf6db/python-dateutil-2.9.0.post0.tar.gz", hash = "sha256:37dd54208da7e1cd875388217d5e00ebd4179249f90fb72437e91a35459a0ad3", size = 342432, upload-time = "2024-03-01T18:36:20.211Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/18/39/b3927f3616f6223832f9b760e4208e8a7c7e1dea2b4d9ad7d32a5d214c3a/python_dateutil-4.0.0.tar.gz", hash = "sha256:d7295ff14fdc0f92f662100bfb6c551d160ca090f2939f1ec5b9794265c03f06", size = 250419, upload-time = "2026-11-01T07:02:42.426Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ec/57/56b9bcc3c9c6a792fcbaf139543cee77261f3651ca9da0c93f5c1221264b/python_dateutil-2.9.0.post0-py2.py3-none-any.whl", hash = "sha256:a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427", size = 229892, upload-time = "2024-03-01T18:36:18.57Z" },
+    { url = "https://files.pythonhosted.org/packages/2f/a9/52b89563d154433d79b51ed1eb4842bf7334cb2696891a7fe135618853d7/python_dateutil-4.0.0-py3-none-any.whl", hash = "sha256:a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c", size = 92853, upload-time = "2026-11-01T07:02:40.797Z" },
 ]
 
 [[package]]
@@ -1391,15 +1394,6 @@ wheels = [
 ]
 
 [[package]]
-name = "six"
-version = "1.17.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/94/e7/b2c673351809dca68a0e064b6af791aa332cf192da575fd474ed7d6f16a2/six-1.17.0.tar.gz", hash = "sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81", size = 34031, upload-time = "2024-12-04T17:35:28.174Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl", hash = "sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274", size = 11050, upload-time = "2024-12-04T17:35:26.475Z" },
-]
-
-[[package]]
 name = "snowballstemmer"
 version = "3.1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1634,6 +1628,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/f6/cc/6253133b5bb138fc3306cebfbda2c520f545d36b5be2c7255cc528bb45d6/typing_extensions-4.16.0.tar.gz", hash = "sha256:dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5", size = 113555, upload-time = "2026-07-02T08:40:05.92Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl", hash = "sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8", size = 45571, upload-time = "2026-07-02T08:40:04.659Z" },
+]
+
+[[package]]
+name = "tzdata"
+version = "2026.6"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/7a/29/6a1391d31cd00ff9e927215a224a880e1e84e826b64ba80a499e51c074d8/tzdata-2026.6.tar.gz", hash = "sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d", size = 201017, upload-time = "2026-10-28T09:57:09.137Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl", hash = "sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec", size = 348210, upload-time = "2026-10-28T09:57:07.276Z" },
 ]
 
 [[package]]
