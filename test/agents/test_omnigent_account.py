@@ -157,7 +157,7 @@ def test_a_name_taken_during_registration_stops_the_run(
     omnigent.failures["POST /auth/register"] = 409
     with pytest.raises(PaddockEnvironmentError, match="paddock"):
         _account(omnigent, tmp_path).login()
-    assert not (tmp_path / "account.json").exists()
+    assert "password" not in _stored(tmp_path)
 
 
 @pytest.fixture
@@ -224,6 +224,105 @@ def test_a_server_error_from_the_admin_login_stores_nothing(
         _account(omnigent, tmp_path).login()
     assert not (tmp_path / "account.json").exists()
     assert omnigent.invites_minted == 0
+
+
+def test_a_password_file_that_cannot_be_read_stops_the_run(
+    omnigent: OmnigentFake, tmp_path: Path
+) -> None:
+    """A file that is there but unreadable is not a lost one: nothing is reset."""
+    omnigent.add_account("paddock", "the-servers-own-password")
+    # A directory cannot be read as a file, by root either.
+    (tmp_path / "account.json").mkdir()
+    with pytest.raises(OSError):
+        _account(omnigent, tmp_path).login()
+    assert omnigent.paths() == []
+
+
+class _FileBreakingApi(OmnigentApi):
+    """An API under which the password file stops being replaceable.
+
+    It puts a directory where the file goes at a chosen moment, which no
+    rename can replace, by root either.
+    """
+
+    def __init__(self, base_url: str, password_path: Path, after_reset: bool) -> None:
+        super().__init__(base_url)
+        self._password_path = password_path
+        self._after_reset = after_reset
+
+    def _break_file(self) -> None:
+        self._password_path.unlink(missing_ok=True)
+        self._password_path.mkdir()
+
+    def list_usernames(self, admin_token: str) -> list[str]:
+        if not self._after_reset:
+            self._break_file()
+        return super().list_usernames(admin_token)
+
+    def reset_password(self, admin_token: str, username: str) -> str:
+        password = super().reset_password(admin_token, username)
+        if self._after_reset:
+            self._break_file()
+        return password
+
+
+def _file_breaking_account(
+    omnigent: OmnigentFake, state_dir: Path, after_reset: bool
+) -> OmnigentAccount:
+    """An account manager whose password file breaks during the admin path."""
+    api = _FileBreakingApi(omnigent.url, state_dir / "account.json", after_reset)
+    return OmnigentAccount(api, state_dir, ADMIN_USERNAME, ADMIN_PASSWORD)
+
+
+def test_a_file_that_cannot_be_replaced_stops_the_run_before_a_reset(
+    omnigent: OmnigentFake, tmp_path: Path
+) -> None:
+    """No password is reset that paddock has not first shown it can store."""
+    omnigent.add_account("paddock", "the-servers-own-password")
+    _store(tmp_path, STORED_PASSWORD)
+    with pytest.raises(OSError):
+        _file_breaking_account(omnigent, tmp_path, after_reset=False).login()
+    assert omnigent.resets == []
+    assert omnigent.accounts["paddock"]["password"] == "the-servers-own-password"
+
+
+def test_a_file_that_cannot_be_replaced_stops_the_run_before_an_invite(
+    omnigent: OmnigentFake, tmp_path: Path
+) -> None:
+    """No account is created whose password paddock could not then store."""
+    with pytest.raises(OSError):
+        _file_breaking_account(omnigent, tmp_path, after_reset=False).login()
+    assert omnigent.invites_minted == 0
+    assert "paddock" not in omnigent.accounts
+
+
+def test_the_check_before_a_reset_keeps_the_stored_password(
+    omnigent: OmnigentFake, tmp_path: Path
+) -> None:
+    """A reset the server then fails leaves the file's content as it was."""
+    omnigent.add_account("paddock", "the-servers-own-password")
+    _store(tmp_path, STORED_PASSWORD)
+    omnigent.failures["POST /auth/users/paddock/reset"] = 500
+    with pytest.raises(PaddockEnvironmentError):
+        _account(omnigent, tmp_path).login()
+    assert _stored(tmp_path) == {"password": STORED_PASSWORD, "username": "paddock"}
+
+
+def test_a_new_password_that_cannot_be_stored_says_it_was_changed(
+    omnigent: OmnigentFake, tmp_path: Path
+) -> None:
+    """A reset made and then lost is reported as one, with what the next run does."""
+    omnigent.add_account("paddock", "the-servers-own-password")
+    _store(tmp_path, STORED_PASSWORD)
+    with pytest.raises(PaddockEnvironmentError) as exc:
+        _file_breaking_account(omnigent, tmp_path, after_reset=True).login()
+    assert str(exc.value) == (
+        "[agent.server] paddock changed the password of the Omnigent server's "
+        f'"paddock" account but could not store it in {tmp_path / "account.json"}: '
+        f"Is a directory. Once paddock can write to {tmp_path}, running again "
+        "will reset the password again, which signs out every running client."
+    )
+    assert omnigent.accounts["paddock"]["password"] not in str(exc.value)
 
 
 def test_two_first_runs_at_once_create_one_account(

@@ -18,11 +18,18 @@ class OmnigentAccount:
     only when the server refuses the account's login, to create the
     account or reset its password; a reset signs out every running
     client, so nothing but a refusal (401) leads there. A server error or
-    no answer raises from the API and changes nothing.
+    no answer raises from the API and changes nothing, and so does a
+    password file that cannot be read or replaced: a reset whose password
+    cannot be stored would be made again by every run after it.
     """
 
     # The account's name on the server.
     USERNAME = "paddock"
+
+    # What the password file holds where it had nothing worth keeping
+    # while the admin path shows that it can be replaced. It is not this
+    # account's record, so no run reads a password from it.
+    PLACEHOLDER = "{}"
 
     def __init__(
         self,
@@ -60,7 +67,10 @@ class OmnigentAccount:
         Raises:
             PaddockEnvironmentError: If the server refuses the admin too,
                 gives an answer other than a login or a refusal, or gives
-                none.
+                none; or if a password the server has just set cannot be
+                stored.
+            OSError: If the password file cannot be read or replaced.
+                Nothing on the server has changed.
         """
         login = self._login_with_stored_password()
         if login is not None:
@@ -93,7 +103,9 @@ class OmnigentAccount:
             )
         # Listed first, so that no invite is minted and left unredeemed:
         # the server cannot revoke one.
-        if self.USERNAME in self._api.list_usernames(admin.token):
+        exists = self.USERNAME in self._api.list_usernames(admin.token)
+        self._prove_password_can_be_stored()
+        if exists:
             password = self._api.reset_password(admin.token, self.USERNAME)
         else:
             password = secrets.token_urlsafe(32)
@@ -104,7 +116,17 @@ class OmnigentAccount:
                     f"account was created by something else while paddock "
                     f"was creating it. Run again."
                 )
-        self._write_password(password)
+        try:
+            self._write_password(password)
+        except OSError as error:
+            raise PaddockEnvironmentError(
+                f"[agent.server] paddock changed the password of the Omnigent "
+                f'server\'s "{self.USERNAME}" account but could not store it '
+                f"in {self._password_path}: {error.strerror or error}. Once "
+                f"paddock can write to {self._password_path.parent}, running "
+                f"again will reset the password again, which signs out every "
+                f"running client."
+            ) from error
         login = self._api.login(self.USERNAME, password)
         if login is None:
             raise PaddockEnvironmentError(
@@ -128,16 +150,37 @@ class OmnigentAccount:
 
         A missing file, one that is not JSON, and one that is not this
         account's record are all no password: the admin path then
-        replaces the file.
+        replaces the file. Any other failure to read it raises, since a
+        file that is there but unreadable may hold a password that works.
+
+        Raises:
+            OSError: If the file exists and cannot be read.
         """
         try:
             record = json.loads(self._password_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (FileNotFoundError, ValueError):
             return None
         if not isinstance(record, dict) or record.get("username") != self.USERNAME:
             return None
         password = record.get("password")
         return password if isinstance(password, str) else None
+
+    def _prove_password_can_be_stored(self) -> None:
+        """Replace the password file with itself, raising if that fails.
+
+        Run before the server is asked to set a password, so that none is
+        set which cannot then be stored. The file keeps its content: the
+        password in it may be another server's. Where it has none that
+        can be kept, it is given the placeholder.
+
+        Raises:
+            OSError: If the file cannot be read or replaced.
+        """
+        try:
+            content = self._password_path.read_text(encoding="utf-8")
+        except (FileNotFoundError, ValueError):
+            content = self.PLACEHOLDER
+        HostState.write_private(self._password_path, content)
 
     def _write_password(self, password: str) -> None:
         """Store the account's password in a file only the user can read."""
