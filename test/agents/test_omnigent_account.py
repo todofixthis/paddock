@@ -337,15 +337,26 @@ def test_a_new_password_that_cannot_be_stored_says_it_was_changed(
 def test_two_first_runs_at_once_create_one_account(
     omnigent: OmnigentFake, tmp_path: Path
 ) -> None:
-    """Two concurrent logins mint one invite, and both end with a working login."""
+    """Two logins refused at the same moment mint one invite, and both then work."""
+    # A password this server never issued, so that each run's unlocked
+    # login reaches the server and is seen to have been refused.
+    _store(tmp_path, STORED_PASSWORD)
     logins: list[Login] = []
 
     def run() -> None:
         logins.append(_account(omnigent, tmp_path).login())
 
     threads = [threading.Thread(target=run) for _ in range(2)]
-    for thread in threads:
-        thread.start()
+    with (tmp_path / "account.lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        for thread in threads:
+            thread.start()
+        # Both runs are refused, and so both are bound for the admin,
+        # before either may take the lock.
+        deadline = time.monotonic() + 5
+        while len(omnigent.paths()) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert _logins(omnigent) == ["paddock", "paddock"]
     for thread in threads:
         thread.join(10)
     assert len(logins) == 2
