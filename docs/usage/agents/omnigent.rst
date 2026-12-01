@@ -214,7 +214,7 @@ nor the admin password paddock would reset it with:
 
 ::
 
-   [agent.server] Paddock cannot sign in to the Omnigent server: its "paddock" account's password is not the one in /home/alice/.local/state/paddock/omnigent/account.json, and the server was recreated since its data was made. Remove the server and its data, then run again: docker rm -f paddock-server-omnigent && docker volume rm paddock-server-omnigent-data
+   [agent.server] paddock cannot sign in to the Omnigent server as its "paddock" account, and cannot repair the account: the server was recreated since its data was made, so paddock no longer holds its admin password. Remove the server and its data, then run again: docker rm -f paddock-server-omnigent && docker volume rm paddock-server-omnigent-data
 
 It means ``account.json`` was lost, or belongs to another server, and the server's
 container has been recreated since its database was made: the admin password is fixed

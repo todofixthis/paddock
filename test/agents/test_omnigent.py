@@ -412,3 +412,18 @@ def test_renovate_bumps_the_client_and_server_pins_in_one_pull_request() -> None
     assert [sorted(rule["matchPackageNames"]) for rule in groups] == [
         ["ghcr.io/omnigent-ai/omnigent-server", "omnigent"]
     ]
+
+
+def test_prepare_run_reports_a_state_directory_it_cannot_use(
+    omnigent: OmnigentFake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A state directory that cannot be made stops the run with its path."""
+    blocker = tmp_path / "a-file"
+    blocker.write_text("")
+    monkeypatch.setenv("XDG_STATE_HOME", str(blocker))
+    client = OmnigentClaudeAgent(is_mounted=_never_mounted)
+    with pytest.raises(PaddockEnvironmentError) as exc:
+        client.prepare_run(_connection(omnigent.url), tmp_path)
+    assert str(exc.value).startswith(
+        f"[agent.server] paddock cannot use its state directory under {blocker}: "
+    )

@@ -1396,7 +1396,7 @@ e.g. ``opencode``.
    wrong shape: check that the server's image and the client's are at one Omnigent
    release.
 
-``[agent.server] Paddock cannot sign in to the Omnigent server: its "paddock" account's password is not the one in …/account.json, and the server was recreated since its data was made. Remove the server and its data, then run again: docker rm -f paddock-server-omnigent && docker volume rm paddock-server-omnigent-data``
+``[agent.server] paddock cannot sign in to the Omnigent server as its "paddock" account, and cannot repair the account: the server was recreated since its data was made, so paddock no longer holds its admin password. Remove the server and its data, then run again: docker rm -f paddock-server-omnigent && docker volume rm paddock-server-omnigent-data``
    The server accepts neither the stored password nor the one paddock would reset it
    with. See :ref:`Recovering from a sign-in error <usage/agents/omnigent:Recovering
    from a sign-in error>` before running the command, which discards the server's
@@ -1410,10 +1410,15 @@ e.g. ``opencode``.
    The account was changed between paddock setting its password and signing in with it.
    Run again.
 
-``[agent.server] Paddock cannot tell whether a running container uses <directory>: docker ps exited with status <status>.``
+``[agent.server] paddock cannot tell whether a running container uses <directory>: docker ps exited with status <status>.``
    paddock asks Docker whether a container still mounts a run directory before giving
    it to a run, and ``docker ps`` failed. Check the Docker daemon is running, then run
    again.
+
+``[agent.server] paddock cannot use its state directory under <path>: <reason>``
+   paddock could not create or write its files for Omnigent under ``<path>``, which is
+   ``$XDG_STATE_HOME`` or ``~/.local/state``. Fix the cause the message names, then
+   run again.
 
 ``docker: Error response from daemon: Duplicate mount point: /root/.omnigent``
    Docker's own message, from the client's ``docker run``. A :ref:`volumes

@@ -9,6 +9,19 @@ class HostState:
     """The state paddock keeps on the host between runs (ADR 027)."""
 
     @staticmethod
+    def home(environ: Mapping[str, str]) -> Path:
+        """Return the directory paddock's state goes under, without making it.
+
+        Args:
+            environ: Environment variable mapping to read
+                ``XDG_STATE_HOME`` from.
+        """
+        state_home = Path(environ.get("XDG_STATE_HOME", ""))
+        if not state_home.is_absolute():
+            state_home = Path.home() / ".local" / "state"
+        return state_home
+
+    @staticmethod
     def directory(name: str, environ: Mapping[str, str]) -> Path:
         """Return ``$XDG_STATE_HOME/paddock/<name>``, creating it.
 
@@ -25,9 +38,7 @@ class HostState:
         Returns:
             The directory, which exists.
         """
-        state_home = Path(environ.get("XDG_STATE_HOME", ""))
-        if not state_home.is_absolute():
-            state_home = Path.home() / ".local" / "state"
+        state_home = HostState.home(environ)
         state_home.mkdir(parents=True, exist_ok=True)
         directory = state_home / "paddock" / name
         for private in (directory.parent, directory):

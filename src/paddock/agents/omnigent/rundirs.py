@@ -41,7 +41,7 @@ class DockerMountCheck:
         )
         if result.returncode != 0:
             raise PaddockEnvironmentError(
-                f"[agent.server] Paddock cannot tell whether a running "
+                f"[agent.server] paddock cannot tell whether a running "
                 f"container uses {directory}: docker ps exited with status "
                 f"{result.returncode}."
             )
