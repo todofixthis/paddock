@@ -428,3 +428,34 @@ def test_prepare_run_reports_a_state_directory_it_cannot_use(
     assert str(exc.value).startswith(
         f"[agent.server] paddock cannot use its state directory under {blocker}: "
     )
+
+
+def test_prepare_run_does_not_blame_the_state_directory_for_a_missing_docker(
+    omnigent: OmnigentFake, state_dir: Path, tmp_path: Path, mocker: MockerFixture
+) -> None:
+    """With no ``docker`` binary the report names docker, not the state directory."""
+    mocker.patch(
+        "paddock.agents.omnigent.rundirs.subprocess.run",
+        side_effect=FileNotFoundError(2, "No such file or directory", "docker"),
+    )
+    with pytest.raises(PaddockEnvironmentError) as exc:
+        OmnigentClaudeAgent().prepare_run(_connection(omnigent.url), tmp_path)
+    assert str(exc.value) == "[docker] docker was not found on PATH."
+
+
+def _fails_without_a_reason(directory: Path) -> bool:
+    """A mounted-check that raises an ``OSError`` carrying no ``strerror``."""
+    raise OSError("the-error-in-full")
+
+
+def test_prepare_run_reports_a_file_error_that_has_no_reason_of_its_own(
+    omnigent: OmnigentFake, state_dir: Path, tmp_path: Path
+) -> None:
+    """An ``OSError`` without ``strerror`` is shown as its text, never as ``None``."""
+    client = OmnigentClaudeAgent(is_mounted=_fails_without_a_reason)
+    with pytest.raises(PaddockEnvironmentError) as exc:
+        client.prepare_run(_connection(omnigent.url), tmp_path)
+    assert str(exc.value) == (
+        "[agent.server] paddock cannot use its state directory under "
+        f"{state_dir.parent.parent}: the-error-in-full"
+    )

@@ -271,6 +271,19 @@ def test_the_default_check_stops_the_run_when_docker_inspect_keeps_failing(
     assert run.call_count == 4
 
 
+def test_the_default_check_says_when_docker_is_not_installed(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    """A missing ``docker`` binary is reported as that, not as a file error."""
+    mocker.patch(
+        "subprocess.run",
+        side_effect=FileNotFoundError(2, "No such file or directory", "docker"),
+    )
+    with pytest.raises(PaddockEnvironmentError) as exc:
+        DockerMountCheck()(tmp_path)
+    assert str(exc.value) == "[docker] docker was not found on PATH."
+
+
 def test_run_directories_use_the_docker_check_by_default(
     mocker: MockerFixture, tmp_path: Path
 ) -> None:
