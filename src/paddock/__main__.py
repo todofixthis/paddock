@@ -261,6 +261,10 @@ def run(
         connection = _start_server(
             pairing, resolved, workdir, dry_run=parsed.dry_run, quiet=parsed.quiet
         )
+        # Before the client prepares the run: the preparation may change
+        # its server, which a run that then has no image must not do.
+        if not parsed.dry_run and config.get("build"):
+            _prepare_image(config, agent)
         run_volumes = _prepare_run(agent, connection, workdir, dry_run=parsed.dry_run)
         with ProjectDirManager(
             workdir,
@@ -283,9 +287,6 @@ def run(
                 logger.info("Network: %s", config["network"])
                 logger.info("Other containers on this network:")
                 _log_network_peers(config["network"])
-
-            if not parsed.dry_run and config.get("build"):
-                _prepare_image(config, agent)
 
             docker_argv = command_builder.build(
                 command=parsed.command,

@@ -1216,3 +1216,24 @@ def test_failed_run_preparation_exits_one_with_its_message(
     assert paired.run() == 1
     assert capsys.readouterr().err.strip() == "[agent.server] cannot sign in"
     paired.docker.assert_not_called()
+
+
+def test_failed_image_build_stops_before_the_run_preparation(
+    mocker: MockerFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A client whose image cannot be had never logs in to, or changes, its server."""
+    hook = Mock(return_value=_RUN_MOUNT)
+    paired = _ServerRun(
+        mocker,
+        tmp_path,
+        monkeypatch,
+        config='agent = "paired"\n\n[build]\npolicy = "daily"\n',
+        client=_preparing(_Paired, hook),
+    )
+    mocker.patch(
+        "paddock.docker.pull.ImagePuller.refresh",
+        side_effect=subprocess.CalledProcessError(3, ["docker", "pull"]),
+    )
+    assert paired.run() == 3
+    hook.assert_not_called()
+    paired.docker.assert_not_called()
