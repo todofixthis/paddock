@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from pathlib import Path
 from typing import ClassVar
 
 from class_registry.entry_points import EntryPointClassRegistry
@@ -87,5 +88,26 @@ class BaseAgent(ABC):
 
         Args:
             connection: The paired server's address and secret.
+        """
+        return {}
+
+    def prepare_run(
+        self, connection: ServerConnection, workdir: Path
+    ) -> Mapping[str, VolumeSpec]:
+        """
+        Prepare the host for one run of this client and name extra mounts.
+
+        Called once for a paired client, after its server is ready and before
+        its container starts. Not called on a dry run, so it may call the
+        server and write to the host. Raise ``PaddockEnvironmentError`` to
+        stop the run.
+
+        Args:
+            connection: The paired server's address and secret.
+            workdir: The run's resolved working directory.
+
+        Returns:
+            Mounts the client's container gets after all its others, keyed
+            by host path or volume name.
         """
         return {}
