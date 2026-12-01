@@ -159,12 +159,13 @@
       "minimumReleaseAge": "3 days"
     },
     {
-      "description": "Bump the Omnigent client's PyPI pin and the server's image tag in one pull request: a client and server at different releases are untested together (ADR 027)",
+      "description": "Bump the Omnigent client's PyPI pin and the server's image tag in one pull request: a client and server at different releases are untested together (ADR 027). Both wait three days, so neither is bumped without the other",
       "groupName": "omnigent",
       "matchPackageNames": [
         "ghcr.io/omnigent-ai/omnigent-server",
         "omnigent"
-      ]
+      ],
+      "minimumReleaseAge": "3 days"
     },
     {
       "description": "Keep the bundled Dockerfiles' PYTHON_VERSION, and its README.rst copy, at major.minor, which deadsnakes' package names use, and skip pre-releases. Placed after the rule disabling Python bumps, which targets the project's own Python, so the later rule re-enables these files.",
