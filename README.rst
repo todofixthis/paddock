@@ -256,6 +256,21 @@ says:
      - ``2.4.6``
      - OpenCode version
 
+``omnigent-claude.Dockerfile`` takes ``UBUNTU_VERSION``,
+``CLAUDE_CODE_VERSION``, ``NODE_VERSION`` and ``PYTHON_VERSION`` with the same
+defaults, and one argument of its own.  It also installs tmux, and installs
+Claude Code and Omnigent whatever ``AGENT`` says:
+
+.. list-table::
+   :header-rows: 1
+
+   * - ARG
+     - Default
+     - Description
+   * - ``OMNIGENT_VERSION``
+     - ``0.23.0``
+     - Omnigent version
+
 Build an image manually:
 
 .. code-block:: bash

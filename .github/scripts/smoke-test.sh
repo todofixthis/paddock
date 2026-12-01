@@ -5,11 +5,11 @@
 # already guarantees; the Node.js major is the one that can differ, since
 # NodeSource missing a release leaves Ubuntu's own nodejs (ADR 016).
 #
-# Usage: smoke-test.sh <Dockerfile> <claude|none|opencode>
+# Usage: smoke-test.sh <Dockerfile> <claude|none|omnigent-claude|opencode>
 set -euo pipefail
 
-dockerfile="${1:?usage: smoke-test.sh <Dockerfile> <claude|none|opencode>}"
-agent="${2:?usage: smoke-test.sh <Dockerfile> <claude|none|opencode>}"
+dockerfile="${1:?usage: smoke-test.sh <Dockerfile> <claude|none|omnigent-claude|opencode>}"
+agent="${2:?usage: smoke-test.sh <Dockerfile> <claude|none|omnigent-claude|opencode>}"
 
 fail() {
   echo "❌ $1" >&2
@@ -72,10 +72,19 @@ case "${agent}" in
     check_output "${claude_code_version}" timeout 60 claude --version
     ;;
   none)
-    for cmd in claude opencode; do
+    for cmd in claude omnigent opencode; do
       ! command -v "${cmd}" >/dev/null 2>&1 || fail "${cmd} installed with AGENT=none"
     done
     echo "✅ no agent installed"
+    ;;
+  omnigent-claude)
+    # Omnigent runs Claude Code in tmux, so it needs both beside itself
+    check_cmd tmux
+    claude_code_version=$(arg_default CLAUDE_CODE_VERSION)
+    check_output "${claude_code_version}" timeout 60 claude --version
+    omnigent_version=$(arg_default OMNIGENT_VERSION)
+    check_output "omnigent ${omnigent_version}" \
+      env OMNIGENT_NO_UPDATE_CHECK=1 timeout 60 omnigent --version
     ;;
   opencode)
     opencode_version=$(arg_default OPENCODE_VERSION)
