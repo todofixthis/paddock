@@ -985,7 +985,7 @@ def test_resolve_warns_about_settings_for_an_uninstalled_agent(
     assert [rec.getMessage() for rec in caplog.records] == [
         (
             '[agents.claud] No agent named "claud" is installed, so its settings '
-            "are ignored; installed agents: claude, false, opencode"
+            "are ignored; installed agents: claude, false, omnigent-claude, opencode"
         )
     ]
 

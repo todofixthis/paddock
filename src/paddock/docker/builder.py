@@ -1,6 +1,6 @@
 import re
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import cached_property
 from pathlib import Path
 from typing import Any
@@ -30,6 +30,7 @@ class DockerCommandBuilder:
         workdir: Path,
         project_dir_volume: tuple[str, VolumeSpec] | None = None,
         connection: ServerConnection | None = None,
+        run_volumes: Mapping[str, VolumeSpec] | None = None,
     ) -> None:
         """Initialises the builder with config, agent, workdir, and optional project dir.
 
@@ -41,12 +42,15 @@ class DockerCommandBuilder:
                 the ``.paddock`` bind-mount. Emitted after the workdir volume.
             connection: The server the client is paired with, or ``None``.
                 A client merely chosen beside a server gets none.
+            run_volumes: Mounts the client's ``prepare_run`` named for this
+                run, keyed by host path or volume name. Emitted last.
         """
         self._config = config
         self._agent = agent
         self._workdir = workdir
         self._project_dir_volume = project_dir_volume
         self._connection = connection
+        self._run_volumes = dict(run_volumes or {})
 
     def build(self, *, command: list[str], agent_args: Sequence[str] = ()) -> list[str]:
         """Assemble the full 'docker run' argv list.
@@ -135,8 +139,8 @@ class DockerCommandBuilder:
 
         Returns:
             ``(host_path_or_volume_name, VolumeSpec)`` pairs: the workdir,
-            then the ``.paddock`` directory, agent volumes, config volumes
-            and agent scratch volumes.
+            then the ``.paddock`` directory, agent volumes, config volumes,
+            agent scratch volumes and the run's own volumes.
         """
         volumes = [(str(self._workdir), VolumeSpec(str(self._workdir), "rw"))]
         if self._project_dir_volume is not None:
@@ -144,6 +148,7 @@ class DockerCommandBuilder:
         volumes += self._agent.get_volumes().items()
         volumes += self._config.get("volumes", {}).items()
         volumes += self._agent.get_scratch_volumes(self._config["image"]).items()
+        volumes += self._run_volumes.items()
         return volumes
 
     def _resolve_container_name(self) -> str:

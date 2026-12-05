@@ -142,12 +142,12 @@ and `[agent.x]` in one scope.
 
 ```toml
 # Choose: a client name, false, or a table naming either half.
-agent = "omnigent"
-# agent = { client = "claude", server = "omnigent" }
+agent = "omnigent-claude"
+# agent = { client = "omnigent-claude", server = "omnigent" }
 
 # Configure an agent, whether or not it is chosen.
-[agents.omnigent]
-extra_args = ["claude"]
+[agents.omnigent-claude]
+extra_args = ["--example"]
 
 [agents.opencode.server]
 image = "my-dev-image"
@@ -314,124 +314,22 @@ as `-e` flags by the same rule, and the command `[*get_command(), *get_server_ar
   writable by the agent, project files included, so a `project_toml` grant there is
   a grant to the agent (ADR 019).
 
-### Omnigent (provisional)
+### Omnigent
 
-Two spikes ran first (2026-11-21 in a sandbox, 2026-11-23 on a workstation, both against
-omnigent 0.23.0). Decided since, with Phoenix, and superseding the intended shape below
-where they differ:
+- **Client `omnigent-claude`:** command `omnigent claude`, with the harness in the
+  command so that `--server` follows it. Bundled Dockerfile
+  `images/omnigent-claude.Dockerfile`.
+- **Server `omnigent`:** the published server image, pinned as its default; SQLite in
+  a named volume; ready on `GET /health`.
+- **One shared account.** Every client signs in as a non-admin account that Paddock
+  creates from the host, with a token file in a run directory of its own; Claude
+  Code's config is one named volume shared by every project. Projects are therefore
+  not isolated from one another.
 
-- **The harness is part of the client**, not an argument: client `omnigent-claude`,
-  command `omnigent claude`. `--server` must follow the subcommand, which the existing
-  placement of server arguments then gives; `OMNIGENT_SERVER` is not read.
-- **An account per project.** The admin password never enters a client. Paddock
-  creates an account for each project and gives the client that account's token file
-  in a mounted `~/.omnigent` directory. With one shared admin, any project's client
-  could run a shell in any other's. (As first decided, the admin password was the
-  server's minted secret and the directory was kept per project; the third spike
-  rules both out, below.)
-- **Claude's config lives in a named volume of paddock's own**, with
-  `CLAUDE_CONFIG_DIR` pointing at it, not in the host's `~/.claude` (whether one
-  volume or one per project is reopened below): Omnigent rewrites
-  `.claude.json` by rename, which a single-file mount refuses, and a new `.claude.json`
-  appearing in the host's directory would surprise its owner.
-- **Telemetry and other defaults are left as Omnigent ships them**
-  (`docs/future/agent-environment-settings.md`).
-- **The release that carries it is a beta** until it has been used in the field.
-
-The spikes answered the four questions below: a client gets a token without an
-interactive login by paddock logging in over HTTP and writing Omnigent's token file;
-`bwrap` does not run in an unprivileged container, and the Claude harness never calls
-it; `omnigent claude` attaches correctly under `docker run -it`; and the server is
-named by `--server` after the subcommand.
-
-A third spike (2026-11-28, a workstation, omnigent 0.23.0, Claude Code 2.1.332) ran
-that shape end to end. Three questions were open before it: whether a non-admin
-account's token can run a turn, whether two containers can share one `~/.omnigent`,
-and whether Claude Code can be signed in from an empty config volume. Its answers:
-
-- **A non-admin account's own login token runs a full turn**: host, runner, Claude and
-  a file edit. The server refused another account every route tried on its sessions
-  and hosts, and no admin credential could be found in a client container.
-- **Two runs must not share one `~/.omnigent`.** The second finds the first's daemon
-  through a lock on the shared directory and starts none of its own, so its Claude
-  runs inside the first run's container and is lost when that run ends. A directory
-  per run, seeded with the project's token file, worked. The directory's
-  `config.yaml` holds a `host_id`; each new directory registers a new host, and the
-  server has no route that deletes one. A directory is safe to reuse only when no
-  running container has it mounted.
-- **Claude Code signs in from an empty volume**: `omnigent claude` starts it logged
-  out and past onboarding, `/login` there stores the credential in the volume, and
-  later containers start signed in. A refresh is written back, and replaces the
-  refresh token.
-
-It also showed four things the decisions above did not allow for:
-
-- **One config volume for every project undoes the isolation the accounts give.**
-  Through it one project's container read another's transcripts, and a hook it wrote
-  to the shared `settings.json` ran in the other's next session, with that project's
-  mount and token.
-- **The admin password cannot be the server's minted secret.** The server sets the
-  admin's password only when no admin exists (read in source), and its database is in
-  a volume that outlives the container. A recreated server would get a new secret
-  that the existing admin does not have. This departs from Server lifecycle above
-  and ADR 019, where the secret is minted with the container and held only in its
-  environment: Omnigent's admin password must live as long as the database volume,
-  and must still stay out of clients and printed commands.
-- **The token file is not the login reply.** The reply gives `expires_in` and
-  `user.id`; the file needs `expires_at`, as an absolute time, and `user_id`.
-- **Creating the account on every run leaves an invite behind each time.** An
-  account is made by an admin minting an invite and the invite being redeemed with a
-  username and password; an invite minted for an account that already exists stays
-  unredeemed and cannot be listed or revoked. So paddock should mint one only once
-  it knows the account is missing. Registering a taken name answers 409; `GET /auth/users`
-  lists accounts to an admin (read in source); a username is lowercase,
-  `[a-z0-9._-]`, at most 64 characters, and `local`, `__public__` and `root` are
-  taken.
-
-Not yet decided:
-
-- Whether Claude's config volume is per project, which costs a sign-in per project,
-  or shared, which gives up isolation between projects as the `claude` agent already
-  does by mounting the host's `~/.claude` into every project.
-- Where the admin password lives so that it outlasts the server's container.
-- How run directories are reused so that hosts do not pile up on the server.
-- How a project's path becomes a username, and what happens when two paths give the
-  same one.
-- Where each project's password lives, or whether paddock keeps only the token
-  file, and what it does when a login fails for an account that exists. A login
-  token lasts eight hours and its refresh token up to thirty days; an admin can
-  reset a password, which signs out that account's running clients (read in
-  source).
-
-Still unknown: whether two Claude processes on one credential file survive the
-refresh token being replaced; what happens when Claude's session records, named by
-process ID alone, collide between containers; and how the lock behaves away from
-Docker Desktop on macOS.
-
-The intended shape before the spikes, which the Configuration example near the top
-still shows (`agent = "omnigent"` with `extra_args = ["claude"]`):
-
-- **Client `omnigent`:** `DEFAULT_SERVER = "omnigent"`, `PROTOCOL = "omnigent"`, command
-  `omnigent`. The harness is the first `extra_args` entry (`["claude"]`). It mounts
-  what that harness needs to sign in.
-- **Server `omnigent`:** the published server image, pinned; SQLite in a named
-  volume; ready on `GET /health`.
-
-The spike must answer:
-
-1. **Auth.** Each server has its own network, so only Omnigent's own clients can
-   reach it. But every project's client is on that network, and the server can
-   launch runners in any of them. With auth off, one project's sandbox could
-   therefore drive another's. Can a client container get a token without an
-   interactive login each run?
-2. **`bwrap`.** Does Omnigent's Linux sandbox run in an unprivileged container, or
-   can it be disabled by config?
-3. **Terminal.** Does `omnigent claude` attach correctly under `docker run -it`?
-4. **Connection.** Does `OMNIGENT_SERVER` reach `omnigent claude`, or must
-   `--server` follow the subcommand? The latter needs server args placed after
-   `extra_args`, which changes `get_server_args`.
-
-If the spike shows the shape is wrong, it comes back as a design change, not a patch.
+[ADR 027](../../adr/027-give-omnigent-s-clients-one-shared-account-that-paddock-creates.md)
+holds the reasoning and what the spikes found; the
+[user page](../../usage/agents/omnigent.rst) covers set-up and state. The release
+that carries it is a beta.
 
 ### Documentation
 
@@ -456,7 +354,8 @@ became clear, to keep the config rules, the Docker lifecycle and each agent apar
    Merged.
 5. **OpenCode.** Its client and server, its bundled Dockerfile and the user
    docs. Delivered by the pull request that adds ADR 021.
-6. **Omnigent**, after the spike.
+6. **Omnigent.** Its client and server, its bundled Dockerfile and the user docs.
+   Delivered by the pull request that adds ADR 027.
 
 End-to-end checks use the `e2e-testing` skill. In a cloud session only
 `mcr.microsoft.com` images pull, so the OpenCode check builds its server image from

@@ -19,8 +19,9 @@ class MinimalServer(BaseServer):
         return True
 
 
-def test_server_registry_holds_the_bundled_server() -> None:
-    assert list(server_registry) == ["opencode"]
+def test_server_registry_holds_the_bundled_servers() -> None:
+    """Each bundled server is registered under its key, and nothing else is."""
+    assert sorted(server_registry) == ["omnigent", "opencode"]
 
 
 def test_base_server_defaults() -> None:

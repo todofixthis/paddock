@@ -16,7 +16,8 @@ paddock prints the command before running it (unless ``--quiet``). Abridged:
      -v <workdir>:<workdir>:rw <other volumes> [--network <network>] <image> <command>
 
 ``<command>`` is the agent's command (``claude`` for the ``claude`` agent, ``/bin/bash``
-for ``false``, ``opencode --server <url>`` for ``opencode``). A run with a server also
+for ``false``, ``opencode --server <url>`` for ``opencode``, ``omnigent claude --server
+<url>`` for ``omnigent-claude``). A run with a server also
 passes ``-e`` flags and a ``--network`` for the server's network. A command before
 ``--`` replaces it (``paddock /bin/bash``); with none, arguments after ``--`` extend it
 (``paddock -- --continue`` runs ``claude --continue``). paddock never passes
@@ -29,6 +30,8 @@ A custom image therefore needs:
   against the image's ``ENV PATH`` alone: shell profiles don't run. The ``false`` agent
   needs ``/bin/bash``. The ``opencode`` agent needs ``opencode`` in two images, the
   client's and its server's; see :doc:`The opencode Agent </usage/agents/opencode>`.
+  The ``omnigent-claude`` agent needs ``omnigent``, ``claude``, tmux and git in the
+  client's image only; see :doc:`The omnigent-claude Agent </usage/agents/omnigent>`.
 - **An** ``ENTRYPOINT`` **that execs its arguments promptly**, if there is one. paddock
   attaches your terminal to the container, so an entrypoint that waits for something
   first leaves you at a blank screen.
@@ -41,8 +44,8 @@ The workdir mounts at the same absolute path as on the host, so paths in agent s
 Starting points
 ---------------
 
-paddock ships a Dockerfile for each bundled agent in ``images/``, ``claude.Dockerfile``
-and ``opencode.Dockerfile``, each installing Python, Node.js and its agent; see `Docker
+paddock ships a Dockerfile for each bundled agent in ``images/``, ``claude.Dockerfile``,
+``omnigent-claude.Dockerfile`` and ``opencode.Dockerfile``, each installing Python, Node.js and its agent; see `Docker
 Image <https://phx-paddock.readthedocs.io/en/latest/#docker-image>`__. Point
 :ref:`build.dockerfile <usage-configuration-builddockerfile>` at your own Dockerfile to
 have paddock build it for you, or set :ref:`image <usage-configuration-image>` to a

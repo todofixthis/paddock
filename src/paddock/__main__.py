@@ -3,6 +3,7 @@ import os
 import shlex
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from paddock.agents.pairing import AgentPairing
 from paddock.agents.servers import BaseServer, ServerConnection, server_registry
 from paddock.cli import parse_args
 from paddock.config.errors import ConfigError, PaddockEnvironmentError
+from paddock.config.filters import VolumeSpec
 from paddock.config.loader import ConfigLoader, ResolvedConfig
 from paddock.config.project_dir import ProjectDirManager
 from paddock.docker.builder import DockerCommandBuilder
@@ -165,6 +167,43 @@ def _start_server(
     return result.connection
 
 
+def _prepare_run(
+    agent: BaseAgent,
+    connection: ServerConnection | None,
+    workdir: Path,
+    *,
+    dry_run: bool,
+) -> Mapping[str, VolumeSpec]:
+    """Let a paired client prepare the host for this run (ADR 027).
+
+    A dry run prepares nothing, since the client may call its server and
+    write to the host, and so cannot show the mounts a real run would add.
+
+    Args:
+        agent: The chosen client.
+        connection: The paired server's connection; ``None`` for a client
+            that is not paired, which is never prepared.
+        workdir: The run's workdir.
+        dry_run: Skip the preparation, and say so if the client has one.
+
+    Returns:
+        The extra mounts the client named; none when it was not prepared.
+
+    Raises:
+        PaddockEnvironmentError: If the client cannot prepare the run.
+    """
+    if connection is None:
+        return {}
+    if not dry_run:
+        return agent.prepare_run(connection, workdir)
+    # A client that inherits the hook adds no mounts, so nothing is missing.
+    if type(agent).prepare_run is not BaseAgent.prepare_run:
+        logger.info(
+            "Dry run: skipped the client's run preparation; its mounts are not shown"
+        )
+    return {}
+
+
 def _prepare_image(config: dict[str, Any], agent: BaseAgent) -> None:
     """Build or pull the image as ``build.policy`` requires, or exit.
 
@@ -222,6 +261,11 @@ def run(
         connection = _start_server(
             pairing, resolved, workdir, dry_run=parsed.dry_run, quiet=parsed.quiet
         )
+        # Before the client prepares the run: the preparation may change
+        # its server, which a run that then has no image must not do.
+        if not parsed.dry_run and config.get("build"):
+            _prepare_image(config, agent)
+        run_volumes = _prepare_run(agent, connection, workdir, dry_run=parsed.dry_run)
         with ProjectDirManager(
             workdir,
             readonly=resolved.project_dir_readonly,
@@ -233,6 +277,7 @@ def run(
                 workdir=workdir,
                 project_dir_volume=project_dir_volume,
                 connection=connection,
+                run_volumes=run_volumes,
             )
             logger.info("Using image: %s", config["image"])
             logger.info("Agent: %s", resolved.agent_key)
@@ -242,9 +287,6 @@ def run(
                 logger.info("Network: %s", config["network"])
                 logger.info("Other containers on this network:")
                 _log_network_peers(config["network"])
-
-            if not parsed.dry_run and config.get("build"):
-                _prepare_image(config, agent)
 
             docker_argv = command_builder.build(
                 command=parsed.command,

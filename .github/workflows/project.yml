@@ -94,6 +94,8 @@ jobs:
             dockerfile: images/claude.Dockerfile
           - agent: none
             dockerfile: images/claude.Dockerfile
+          - agent: omnigent-claude
+            dockerfile: images/omnigent-claude.Dockerfile
           - agent: opencode
             dockerfile: images/opencode.Dockerfile
 
