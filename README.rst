@@ -253,7 +253,7 @@ says:
      - Default
      - Description
    * - ``OPENCODE_VERSION``
-     - ``2.4.5``
+     - ``2.4.6``
      - OpenCode version
 
 Build an image manually:
