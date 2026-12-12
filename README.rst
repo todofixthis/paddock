@@ -278,7 +278,7 @@ Claude Code and Omnigent whatever ``AGENT`` says:
      - Default
      - Description
    * - ``OMNIGENT_VERSION``
-     - ``0.23.0``
+     - ``0.24.0``
      - Omnigent version
 
 Build an image manually:

@@ -52,7 +52,7 @@ RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 # it went unused.
 ARG AGENT=omnigent-claude
 # renovate: datasource=pypi depName=omnigent
-ARG OMNIGENT_VERSION=0.23.0
+ARG OMNIGENT_VERSION=0.24.0
 RUN "python${PYTHON_VERSION}" -m venv /opt/omnigent \
     && /opt/omnigent/bin/pip install --no-cache-dir "omnigent==${OMNIGENT_VERSION}" \
     && ln -s /opt/omnigent/bin/omnigent /usr/local/bin/omnigent
