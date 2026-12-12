@@ -39,7 +39,7 @@ RUN curl -fsSL "https://deb.nodesource.com/setup_${NODE_VERSION}.x" | bash - \
 # Install Claude Code, the harness Omnigent drives. Omnigent needs 2.1.161 or
 # newer.
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
-ARG CLAUDE_CODE_VERSION=2.1.330
+ARG CLAUDE_CODE_VERSION=2.1.332
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 
 # Install Omnigent into a virtual environment of its own, since Ubuntu's Python
