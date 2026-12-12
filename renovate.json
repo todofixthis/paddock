@@ -40,6 +40,17 @@
     },
     {
       "customType": "regex",
+      "description": "Update the Omnigent server's default image tag, whose v prefix stays in the file: the tag list is read without it, so the version compares with the omnigent PyPI pin it is grouped with (ADR 027)",
+      "extractVersionTemplate": "^v(?<version>.+)$",
+      "managerFilePatterns": [
+        "/^src/paddock/agents/omnigent/__init__\\.py$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s+DEFAULT_IMAGE = \"[^\":]+:v(?<currentValue>[^\"]+)\""
+      ]
+    },
+    {
+      "customType": "regex",
       "datasourceTemplate": "docker",
       "depNameTemplate": "ubuntu",
       "description": "Update the Ubuntu tags in the user docs alongside the Dockerfiles' base image (ADR 016)",
@@ -77,6 +88,18 @@
         "``NODE_VERSION``\\n\\s+- ``(?<currentValue>[^`]+)``"
       ],
       "versioningTemplate": "node"
+    },
+    {
+      "customType": "regex",
+      "datasourceTemplate": "pypi",
+      "depNameTemplate": "omnigent",
+      "description": "Update README.rst's OMNIGENT_VERSION default alongside the Dockerfiles'",
+      "managerFilePatterns": [
+        "/^README\\.rst$/"
+      ],
+      "matchStrings": [
+        "``OMNIGENT_VERSION``\\n\\s+- ``(?<currentValue>[^`]+)``"
+      ]
     },
     {
       "customType": "regex",
@@ -132,6 +155,15 @@
       "description": "Let an OpenCode release settle for three days: it has no stable channel and ships several times a week",
       "matchPackageNames": [
         "@opencode/cli"
+      ],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "Bump the Omnigent client's PyPI pin and the server's image tag in one pull request: a client and server at different releases are untested together (ADR 027). Both wait three days, so neither is bumped without the other",
+      "groupName": "omnigent",
+      "matchPackageNames": [
+        "ghcr.io/omnigent-ai/omnigent-server",
+        "omnigent"
       ],
       "minimumReleaseAge": "3 days"
     },

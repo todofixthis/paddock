@@ -191,6 +191,16 @@ server runs the agent's tools, so it needs its own image and your projects
 mounted; see the
 `OpenCode page <https://phx-paddock.readthedocs.io/en/latest/usage/agents/opencode.html>`__.
 
+``omnigent-claude``
+~~~~~~~~~~~~~~~~~~~
+
+Runs Claude Code under Omnigent's client in the container, against one
+Omnigent server that paddock starts in a container of its own and every
+project shares.  A beta in this release.  Projects that use it are not
+isolated from one another, and Claude Code is signed in inside the container,
+apart from the host's; see the
+`Omnigent page <https://phx-paddock.readthedocs.io/en/latest/usage/agents/omnigent.html>`__.
+
 Adding agents
 ~~~~~~~~~~~~~
 
@@ -255,6 +265,21 @@ says:
    * - ``OPENCODE_VERSION``
      - ``2.4.6``
      - OpenCode version
+
+``omnigent-claude.Dockerfile`` takes ``UBUNTU_VERSION``,
+``CLAUDE_CODE_VERSION``, ``NODE_VERSION`` and ``PYTHON_VERSION`` with the same
+defaults, and one argument of its own.  It also installs tmux, and installs
+Claude Code and Omnigent whatever ``AGENT`` says:
+
+.. list-table::
+   :header-rows: 1
+
+   * - ARG
+     - Default
+     - Description
+   * - ``OMNIGENT_VERSION``
+     - ``0.23.0``
+     - Omnigent version
 
 Build an image manually:
 

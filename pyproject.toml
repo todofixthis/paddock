@@ -38,9 +38,11 @@ classifiers = [
 [project.entry-points."paddock.agents"]
 claude = "paddock.agents.claude:ClaudeAgent"
 false = "paddock.agents.shell:ShellAgent"
+omnigent-claude = "paddock.agents.omnigent:OmnigentClaudeAgent"
 opencode = "paddock.agents.opencode:OpenCodeAgent"
 
 [project.entry-points."paddock.servers"]
+omnigent = "paddock.agents.omnigent:OmnigentServer"
 opencode = "paddock.agents.opencode:OpenCodeServer"
 
 [project.scripts]

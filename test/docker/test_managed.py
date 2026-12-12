@@ -90,6 +90,11 @@ def test_spec_hash_ignores_a_secret_value_but_not_its_name() -> None:
     assert _spec(env={"OTHER": Secret("x")}).spec_hash() != base
 
 
+def test_run_argv_with_no_command_ends_at_the_image() -> None:
+    """An empty command adds no argument, so the image's own command runs."""
+    assert _spec(command=[]).run_argv()[-1] == "img"
+
+
 def test_spec_hash_changes_with_a_safe_env_value() -> None:
     base = _spec(env={"MODE": "fast"}).spec_hash()
     assert _spec(env={"MODE": "slow"}).spec_hash() != base
