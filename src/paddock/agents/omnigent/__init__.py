@@ -165,7 +165,7 @@ class OmnigentServer(BaseServer):
     PROTOCOL = OMNIGENT_PROTOCOL
     CONTAINER_PORT = 8000
     # renovate: datasource=docker depName=ghcr.io/omnigent-ai/omnigent-server
-    DEFAULT_IMAGE = "ghcr.io/omnigent-ai/omnigent-server:v0.23.0"
+    DEFAULT_IMAGE = "ghcr.io/omnigent-ai/omnigent-server:v0.25.0"
 
     # Seconds one readiness probe may take before it counts as not ready.
     READY_TIMEOUT = 2.0
