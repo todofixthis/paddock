@@ -82,7 +82,10 @@ def test_server_identity() -> None:
     assert server.SERVER_KEY == "omnigent"
     assert server.PROTOCOL == "omnigent"
     assert server.CONTAINER_PORT == 8000
-    assert server.DEFAULT_IMAGE == "ghcr.io/omnigent-ai/omnigent-server:v0.23.0"
+    assert server.DEFAULT_IMAGE is not None
+    # The tag must match the client's pin, which a later test checks.
+    image, _, _ = server.DEFAULT_IMAGE.rpartition(":v")
+    assert image == "ghcr.io/omnigent-ai/omnigent-server"
     assert server.REQUIRES_WORKDIR_MOUNT is False
 
 
