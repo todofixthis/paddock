@@ -1,3 +1,6 @@
+# No type checking in this file, please (:
+# type: ignore
+
 # Configuration file for the Sphinx documentation builder.
 #
 # For the full list of built-in configuration values, see the documentation:
@@ -14,65 +17,69 @@ author = "Phoenix Zerin"
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
 
 extensions = [
-    "myst_parser",
     "sphinx.ext.autodoc",
     "sphinx.ext.autosectionlabel",
+    "sphinx.ext.intersphinx",
     "sphinx.ext.napoleon",
 ]
 
-# ADRs, deferred features and plans are for contributors and coding agents,
-# read on GitHub; only the user-facing pages are published.
-exclude_patterns = [
-    ".DS_Store",
-    "Thumbs.db",
-    "_build",
-    "adr",
-    "future",
-    "superpowers",
-]
+templates_path = ["_templates"]
+exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
 language = "en-nz"
 
-# Report unresolved Python cross-references, which -W then fails the build on
+# Fail the strict build (-W) on a Python cross-reference Sphinx can't resolve,
+# which otherwise renders as plain text with no warning. Fix a warning about
+# the project's own object in its docs: `.. autodata:: pkg.mod.T` with
+# `:no-value:` for a TypeVar, a hand-written `.. py:data::` for a PEP 695 type
+# parameter and `.. py:type::` for an alias, never an entry here. Map a
+# dependency that publishes Sphinx docs in intersphinx_mapping below. List here
+# only a third-party target no mapped inventory resolves, as (role, target)
+# copied from the warning, e.g. ("py:class", "_regex.Pattern"), and remove it
+# once one does. Entries here and in intersphinx_mapping are this project's
+# own: keep them through a template-update conflict (see
+# https://github.com/todofixthis/cookiecutter-py/blob/main/docs/adr/024-fail-generated-docs-builds-on-unresolved-cross-references.md).
 nitpicky = True
-
-source_suffix = {
-    ".md": "markdown",
-    ".rst": "restructuredtext",
-}
+nitpick_ignore: list[tuple[str, str]] = []
 
 # -- Options for HTML output -------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output
 
 html_theme = "sphinx_rtd_theme"
+# Styles the reference table in usage/configuration.rst, which outgrows the
+# theme's content column
+html_css_files = ["paddock.css"]
+html_static_path = ["_static"]
 
 # -- Options for autosectionlabel extension ----------------------------------
 # https://www.sphinx-doc.org/en/master/usage/extensions/autosectionlabel.html#configuration
-# Prefixing with the document name keeps same-titled sections on different
-# pages from colliding into duplicate-label warnings.
+# Prefixed, not bare, so a label auto-generated for one page's section can't
+# collide with another page's same-titled section as the docs grow. See
+# https://github.com/todofixthis/cookiecutter-py/blob/main/docs/adr/006-enable-autosectionlabel-with-document-prefixed-labels.md
 autosectionlabel_prefix_document = True
+
+# -- Options for intersphinx extension ---------------------------------------
+# https://www.sphinx-doc.org/en/master/usage/extensions/intersphinx.html#configuration
+intersphinx_mapping = {
+    "python": ("https://docs.python.org/3", None),
+}
 
 # -- Options for autodoc extension -------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/extensions/autodoc.html#configuration
 autoclass_content = "both"
 autodoc_default_options = {
-    "member-order": "alphabetical",
     "members": True,
+    "member-order": "alphabetical",
     "special-members": False,
     "undoc-members": True,
 }
-
-# -- Options for MyST parser -------------------------------------------------
-# https://myst-parser.readthedocs.io/en/latest/configuration.html
-# Generates anchors for headings down to h3, so Markdown links such as
-# `[precedence](#precedence)` resolve as they do on GitHub.
-myst_heading_anchors = 3
 
 # -- Options for napoleon extension ------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/extensions/napoleon.html#configuration
 napoleon_attr_annotations = True
 napoleon_google_docstring = True
 napoleon_numpy_docstring = False
+napoleon_type_aliases = None
 napoleon_use_admonition_for_examples = False
 napoleon_use_admonition_for_notes = False
 napoleon_use_admonition_for_references = False

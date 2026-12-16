@@ -16,6 +16,8 @@ Usage guides and API reference: https://phx-paddock.readthedocs.io/
 .. image:: https://img.shields.io/badge/licence-MIT-blue.svg
    :alt: MIT Licence
 
+- Upgrading from paddock 1? Read `Upgrading to paddock v2 <https://phx-paddock.readthedocs.io/en/latest/upgrading_to_v2.html>`_.
+
 .. contents:: Contents
    :backlinks: none
    :depth: 1
@@ -35,12 +37,10 @@ sources overwrite earlier ones:
 4. ``PADDOCK_*`` environment variables
 5. CLI flags
 
-``volumes`` entries are additive per host path — the same host path set by a
-higher-priority source replaces the earlier mapping.
-
-The project-level file is off by default (blocked) — enable it in the user
-file's ``[config.allowlist]``; see
-`project-level configuration and the allowlist <https://phx-paddock.readthedocs.io/en/latest/usage/project-config.html>`__.
+Higher sources win per key, except that ``volumes`` and ``build.args`` add
+up across sources, and ``agents`` merges per agent while each ``extra_args``
+list is replaced whole.  The project-level file is ignored until you
+enable it; see `Configuration`_.
 
 Requirements
 ------------
@@ -68,7 +68,7 @@ Drop into a plain bash shell inside the current directory:
 
 .. code-block:: bash
 
-   paddock --image=ubuntu:24.04 --agent=false
+   paddock --image=ubuntu:26.04 --agent=false
 
 Run Claude Code in an isolated container:
 
@@ -80,140 +80,53 @@ Print the assembled ``docker run`` command without executing it:
 
 .. code-block:: bash
 
-   paddock --image=ubuntu:24.04 --agent=false --dry-run
+   paddock --image=ubuntu:26.04 --agent=false --dry-run
 
 Configuration
 -------------
 
-TOML files
-~~~~~~~~~~
-
-Place a ``config.toml`` at ``$XDG_CONFIG_HOME/paddock/`` (user-level) or
-``<project>/.paddock/`` (project-level).  paddock uses ``~/.config`` in place
-of ``XDG_CONFIG_HOME`` when it is unset, empty or not an absolute path.  If
-``XDG_CONFIG_HOME`` points somewhere other than ``~/.config`` but holds no
-``paddock/config.toml``, paddock falls back to ``~/.config/paddock/config.toml``
-if one exists, with a warning; that fallback is deprecated and will be removed
-in paddock 2.0.  If both exist, paddock reads the XDG one and warns that the
-other is ignored, so move an existing file rather than starting a new one.
-Both files are optional, and the project-level file is off by default until you
-opt in from your user config:
+paddock reads ``config.toml`` from ``$XDG_CONFIG_HOME/paddock/`` (by default
+``~/.config/paddock/``).  Most settings can also come from a ``PADDOCK_*``
+environment variable or a command-line flag:
 
 .. code-block:: toml
 
-   [config.allowlist]
-   project_toml = true
-
-``true`` is the blanket grant; a list such as ``project_toml = ["volumes"]``
-permits only the keys it names.  See
-`project-level configuration and the allowlist <https://phx-paddock.readthedocs.io/en/latest/usage/project-config.html>`__
-for what each grant hands a committed file.
-
-A config file looks like this:
-
-.. code-block:: toml
-
-   agent  = "claude"
-   image  = "my-claude-image:latest"
+   image   = "my-claude-image:latest"
    network = "my-docker-network"
 
    [volumes]
-   "/host/path" = "/container/path:ro"
+   "~/datasets" = "/data:ro"
 
-   [build]
-   dockerfile = "images/Dockerfile"
-   context    = "."
-   policy     = "daily"
+   [projects."/home/alice/code/widgets"]
+   image = "widgets-dev:latest"
 
-   [build.args]
-   AGENT          = "claude"
-   PYTHON_VERSION = "3.13"
+   [projects."/home/alice/code/widgets".build]
+   dockerfile = "~/code/widgets/Dockerfile"
+   policy     = "weekly"
 
-Config fields
-~~~~~~~~~~~~~
+The `configuration reference <https://phx-paddock.readthedocs.io/en/latest/usage/configuration.html>`__
+covers every setting: its TOML key, environment variable and flag, its default,
+and when to use it.
 
-+--------------------+----------------------------+--------------------------------------------------+
-| Field              | Type                       | Description                                      |
-+====================+============================+==================================================+
-| ``agent``          | ``string`` or ``false``    | Agent key (``"claude"``) or ``false`` for shell  |
-+--------------------+----------------------------+--------------------------------------------------+
-| ``image``          | ``string``                 | Docker image to run (required)                   |
-+--------------------+----------------------------+--------------------------------------------------+
-| ``network``        | ``string`` (optional)      | Docker network to attach the container to        |
-+--------------------+----------------------------+--------------------------------------------------+
-| ``volumes``        | ``{host: container}`` map  | Extra bind-mounts; container path may end        |
-|                    |                            | in ``:ro`` or ``:rw`` (bare path defaults to     |
-|                    |                            | ``:ro``)                                         |
-+--------------------+----------------------------+--------------------------------------------------+
-| ``build``          | sub-table (optional)       | Image auto-build settings (see below)            |
-+--------------------+----------------------------+--------------------------------------------------+
+A project can commit its own ``.paddock/config.toml``, which paddock ignores
+until you grant it keys from your user config:
 
-Build sub-table
-~~~~~~~~~~~~~~~
+.. code-block:: toml
 
-+----------------+---------------------------------------------+-------------------------------------------+
-| Field          | Type                                        | Description                               |
-+================+=============================================+===========================================+
-| ``dockerfile`` | ``string``                                  | Path to the Dockerfile (required if build |
-|                |                                             | table is present)                         |
-+----------------+---------------------------------------------+-------------------------------------------+
-| ``context``    | ``string`` (optional)                       | Docker build context path                 |
-+----------------+---------------------------------------------+-------------------------------------------+
-| ``policy``     | ``"always"`` / ``"daily"`` /                | When to rebuild the image                 |
-|                | ``"if-missing"`` / ``"weekly"``             |                                           |
-+----------------+---------------------------------------------+-------------------------------------------+
-| ``args``       | ``{name: value}`` map (optional)            | Build-time ``--build-arg`` values         |
-+----------------+---------------------------------------------+-------------------------------------------+
+   [projects."/home/alice/code/widgets".config.allowlist]
+   project_toml = ["volumes"]
 
-Environment variables
-~~~~~~~~~~~~~~~~~~~~~
+See
+`project-level configuration and the allowlist <https://phx-paddock.readthedocs.io/en/latest/usage/project-config.html>`__
+for what each grant hands a committed file.
 
-Six config fields can be set via an environment variable, by uppercasing the
-field name and prefixing it with ``PADDOCK_``.  Nested keys are joined with
-``_``:
-
-.. code-block:: bash
-
-   PADDOCK_AGENT=claude
-   PADDOCK_BUILD_CONTEXT=.
-   PADDOCK_BUILD_DOCKERFILE=images/Dockerfile
-   PADDOCK_BUILD_POLICY=daily
-   PADDOCK_IMAGE=my-claude-image
-   PADDOCK_NETWORK=my-docker-network
-
-``volumes`` and ``build.args`` have no environment-variable form — set them in a
-TOML file, or pass ``--volume`` / ``--build-args-KEY=VALUE`` on the command
-line.  ``PADDOCK_BUILD_ARGS`` is ignored rather than rejected.  Any other
-unrecognised ``PADDOCK_*`` name is a fatal config error, so a typo stops the
-run:
-
-.. code-block:: text
-
-   [env:foo] Unexpected key "foo".
-
-CLI flags
-~~~~~~~~~
+Running commands
+----------------
 
 .. code-block:: text
 
    paddock [FLAGS] [COMMAND...]
    paddock [FLAGS] -- [ARGS...]
-
-   --agent AGENT                Agent key (e.g. "claude") or "false" for a shell
-   --build-args-KEY=VALUE        Build-time ARG (repeatable)
-   --build-context PATH         Docker build context
-   --build-dockerfile PATH      Path to Dockerfile
-   --build-policy POLICY        Build policy (always|daily|if-missing|weekly)
-   --dry-run                    Print the docker command and exit without running it
-   --image IMAGE                Docker image
-   --network NETWORK            Docker network
-   --quiet                      Suppress all logging and the docker command printout
-   --version                    Print the paddock version and exit
-   --volume HOST:CONTAINER[:MODE]  Extra bind-mount (repeatable)
-   --workdir PATH               Host path to use as the workspace (default: CWD)
-
-``--workdir`` is resolved to an absolute real path — symlinks followed —
-before it is used for the ``[projects]`` lookup and for the mounts.
 
 paddock exits with the container's exit status; ``--dry-run`` exits 0, a
 config error exits 1 and an unknown flag exits 2.
@@ -228,9 +141,18 @@ command:
    # runs: claude --resume
    paddock --agent=claude -- --resume
 
+Arguments you want on every run can live in config instead, under the agent's
+name; paddock places them before anything after ``--``.  See
+`agents.<name>.extra_args <https://phx-paddock.readthedocs.io/en/latest/usage/configuration.html#agents-name-extra-args>`__.
+
+.. code-block:: toml
+
+   [agents.claude]
+   extra_args = ["--verbose"]
+
 The first positional argument before ``--`` starts a command that replaces
 the agent's, running in a container still configured for that agent (its
-volumes and build args).  Everything after it — ``--`` and anything that looks
+volumes and build args, but not its ``extra_args``).  Everything after it — ``--`` and anything that looks
 like a paddock flag included — belongs to that command, so put paddock flags
 first:
 
@@ -241,9 +163,9 @@ first:
 
 A prompt without ``--`` in front is therefore a command: ``paddock
 --agent=claude "fix this bug"`` tries to execute ``fix this bug``.  Anything
-else before ``--`` must be a paddock flag, spelled in full, so ``paddock --agent=claude
---resume`` fails.
-
+else before ``--`` must be a paddock flag, spelt in full, so ``paddock --agent=claude
+--resume`` fails.  For every flag, see the
+`configuration reference <https://phx-paddock.readthedocs.io/en/latest/usage/configuration.html>`__.
 
 Agents
 ------
@@ -262,6 +184,25 @@ sessions.
 Runs ``/bin/bash``.  Useful for exploring the container environment or
 running ad-hoc commands without a coding agent.
 
+``opencode``
+~~~~~~~~~~~~
+
+Runs OpenCode's client in the container, against one OpenCode server that
+paddock starts in a container of its own and every project shares.  The
+server runs the agent's tools, so it needs its own image and your projects
+mounted; see the
+`OpenCode page <https://phx-paddock.readthedocs.io/en/latest/usage/agents/opencode.html>`__.
+
+``omnigent-claude``
+~~~~~~~~~~~~~~~~~~~
+
+Runs Claude Code under Omnigent's client in the container, against one
+Omnigent server that paddock starts in a container of its own and every
+project shares.  A beta in this release.  Projects that use it are not
+isolated from one another, and Claude Code is signed in inside the container,
+apart from the host's; see the
+`Omnigent page <https://phx-paddock.readthedocs.io/en/latest/usage/agents/omnigent.html>`__.
+
 Adding agents
 ~~~~~~~~~~~~~
 
@@ -276,36 +217,82 @@ group in any installed package:
 Each agent must subclass ``paddock.agents.BaseAgent`` and implement
 ``get_command()`` and ``get_volumes()``.
 
+An agent that needs a shared server registers one under the
+``paddock.servers`` group, as a subclass of
+``paddock.agents.servers.BaseServer``.  The two are paired when they name
+the same ``PROTOCOL``.
+
 Docker Image
 ------------
 
-A ready-to-use ``Dockerfile`` is included in `images/ <https://github.com/todofixthis/paddock/tree/main/images>`__.  It installs
-Python (via the deadsnakes PPA), Node.js, and the selected coding agent.
+A ready-to-use Dockerfile for each bundled agent is included in
+`images/ <https://github.com/todofixthis/paddock/tree/main/images>`__.  Each
+installs Python (via the deadsnakes PPA), Node.js and its agent.
 
-Build arguments:
+``claude.Dockerfile`` build arguments:
 
-+--------------------+-------------------+----------------------------------------------+
-| ARG                | Default           | Description                                  |
-+====================+===================+==============================================+
-| ``UBUNTU_VERSION`` | ``24.04``         | Ubuntu base image tag                        |
-+--------------------+-------------------+----------------------------------------------+
-| ``AGENT``          | ``none``          | ``claude`` or ``none``                       |
-+--------------------+-------------------+----------------------------------------------+
-| ``NODE_VERSION``   | ``22``            | Node.js major version                        |
-+--------------------+-------------------+----------------------------------------------+
-| ``PYTHON_VERSION`` | ``3.13``          | Python version (installed from deadsnakes)   |
-+--------------------+-------------------+----------------------------------------------+
+.. list-table::
+   :header-rows: 1
 
-Build the image manually:
+   * - ARG
+     - Default
+     - Description
+   * - ``UBUNTU_VERSION``
+     - ``26.04``
+     - Ubuntu base image tag
+   * - ``AGENT``
+     - ``none``
+     - ``claude``, or ``none`` for the image without an agent
+   * - ``CLAUDE_CODE_VERSION``
+     - ``2.1.345``
+     - Claude Code version, for ``AGENT=claude``
+   * - ``NODE_VERSION``
+     - ``26``
+     - Node.js major version
+   * - ``PYTHON_VERSION``
+     - ``3.13``
+     - Python version (installed from deadsnakes)
+
+``opencode.Dockerfile`` takes ``UBUNTU_VERSION``, ``NODE_VERSION`` and
+``PYTHON_VERSION`` with the same defaults, and one argument of its own.  It
+serves both of OpenCode's containers, and installs OpenCode whatever ``AGENT``
+says:
+
+.. list-table::
+   :header-rows: 1
+
+   * - ARG
+     - Default
+     - Description
+   * - ``OPENCODE_VERSION``
+     - ``2.5.1``
+     - OpenCode version
+
+``omnigent-claude.Dockerfile`` takes ``UBUNTU_VERSION``,
+``CLAUDE_CODE_VERSION``, ``NODE_VERSION`` and ``PYTHON_VERSION`` with the same
+defaults, and one argument of its own.  It also installs tmux, and installs
+Claude Code and Omnigent whatever ``AGENT`` says:
+
+.. list-table::
+   :header-rows: 1
+
+   * - ARG
+     - Default
+     - Description
+   * - ``OMNIGENT_VERSION``
+     - ``0.25.0``
+     - Omnigent version
+
+Build an image manually:
 
 .. code-block:: bash
 
    docker build \
      --build-arg AGENT=claude \
      -t my-claude-image \
-     -f images/Dockerfile .
+     -f images/claude.Dockerfile images
 
-Or set a ``[build]`` table in your config and let paddock build it
+Or set ``build.dockerfile`` in your config and let paddock build it
 automatically according to your chosen policy.
 
 For what a custom image needs, and troubleshooting one that won't start, see

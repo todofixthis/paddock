@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 import filters as f
@@ -7,6 +7,24 @@ from class_registry.base import AutoRegister
 from class_registry.registry import SortedClassRegistry
 
 from paddock.config.context import ConfigContext
+
+
+@dataclass(frozen=True)
+class Discarded:
+    """Something a source removed from its own config before validation.
+
+    For a key that source may never set, whatever the allowlist grants: it is
+    removed rather than rejected, so the source can neither set it nor stop a
+    run by getting it wrong. The source knows why; the loader only reports it.
+
+    Attributes:
+        path: Dotted path of what was removed, e.g. ``agents.x.server``.
+        reason: Why this source may not set it, completing the sentence
+            "ignored <path> — <reason>".
+    """
+
+    path: str
+    reason: str
 
 
 @dataclass
@@ -21,10 +39,13 @@ class LoadResult:
             ever populated from an already-valid full runner, since a
             malformed ``[config]`` invalidates the instance runner first, so
             it needs no separate validity check.
+        discarded: What the source itself removed before validation, because
+            that source may never set it. The loader reports each one.
     """
 
     instance: "f.FilterRunner"
-    meta: dict
+    meta: dict[str, Any]
+    discarded: list[Discarded] = field(default_factory=list)
 
 
 # Iterated in ascending WEIGHT order; the loader uses this directly as the
@@ -33,7 +54,7 @@ class LoadResult:
 # into ``getattr(cls, "WEIGHT")``. A callable here would receive a
 # ``(key, class, lookup_key)`` tuple, not just the class, so a one-arg lambda
 # would break — verified against the installed ``class_registry`` source.
-source_registry: SortedClassRegistry = SortedClassRegistry(
+source_registry: SortedClassRegistry["ConfigSource"] = SortedClassRegistry(
     attr_name="SOURCE_KEY",
     sort_key="WEIGHT",
 )
@@ -66,7 +87,8 @@ class ConfigSource(AutoRegister(source_registry), ABC):  # type: ignore[misc]
     ALLOWLIST_DEFAULT: ClassVar[bool | list[str]] = False
 
     # Sections valid in a user-shaped TOML file but not part of a source's
-    # standard-config output. Sources that read user-shaped files strip these
+    # standard-config output. The project file discards these with a warning
+    # (ADR 020), so adding one here also changes what that file may hold. Sources that read user-shaped files strip these
     # before returning. Hoisted to the base so the set is defined once and is
     # easy to extend.
     _META_SECTION_KEYS: ClassVar[frozenset[str]] = frozenset({"config", "projects"})
@@ -86,7 +108,9 @@ class ConfigSource(AutoRegister(source_registry), ABC):  # type: ignore[misc]
             meta return ``meta = {}``.
         """
 
-    def _annotate_source(self, data: dict, source: str | None = None) -> dict[str, Any]:
+    def _annotate_source(
+        self, data: dict[str, Any], source: str | None = None
+    ) -> dict[str, Any]:
         """Wrap each leaf in ``data`` with ``{"value": ..., "source": source}``.
 
         Available to subclasses that want to attach provenance to their raw

@@ -3,17 +3,25 @@ import os
 import shlex
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
-from class_registry import RegistryKeyError
+from class_registry.base import BaseRegistry
 
 from paddock.agents import BaseAgent, agent_registry
+from paddock.agents.errors import AgentError
+from paddock.agents.pairing import AgentPairing
+from paddock.agents.servers import BaseServer, ServerConnection, server_registry
 from paddock.cli import parse_args
 from paddock.config.errors import ConfigError, PaddockEnvironmentError
-from paddock.config.loader import ConfigLoader
+from paddock.config.filters import VolumeSpec
+from paddock.config.loader import ConfigLoader, ResolvedConfig
 from paddock.config.project_dir import ProjectDirManager
-from paddock.docker.build import ImageBuilder
 from paddock.docker.builder import DockerCommandBuilder
+from paddock.docker.factory import ImageSourceFactory
+from paddock.docker.server import ServerLauncher
+from paddock.docker.version import DockerVersion
 
 logger = logging.getLogger("paddock")
 
@@ -31,6 +39,7 @@ def _log_network_peers(network: str) -> None:
         ["docker", "ps", "--filter", f"network={network}", "--format={{.Names}}"],
         capture_output=True,
         text=True,
+        check=False,
     )
     if result.returncode == 0 and result.stdout.strip():
         for name in result.stdout.strip().splitlines():
@@ -59,38 +68,182 @@ def _resolve_workdir(raw: str | None) -> Path:
     return workdir
 
 
-def _resolve_agent(configured: str | bool) -> BaseAgent:
-    """Look up the configured agent, or exit 1 naming the installed agents.
+def _resolve_pairing(
+    agent_key: str,
+    server_key: str | None,
+    *,
+    agents: BaseRegistry[BaseAgent] = agent_registry,
+    servers: BaseRegistry[BaseServer] = server_registry,
+) -> AgentPairing:
+    """Resolve the chosen client and server, or exit 1 saying why not.
 
     Resolved before the ``.paddock`` directory is created, so a typo in an
     agent key never leaves the filesystem to unwind.
 
     Args:
-        configured: The merged config's ``agent`` value — an agent key, or
-            ``False`` for the no-agent shell.
+        agent_key: The chosen client's registry key, from the resolved config.
+        server_key: The chosen server's registry key, or ``None`` for none.
+        agents: The registry of clients.
+        servers: The registry of servers.
 
     Returns:
-        The registered agent instance.
+        The pairing, with both halves instantiated.
     """
-    agent_key = "false" if configured is False else str(configured)
     try:
-        return agent_registry.get(agent_key)
-    except RegistryKeyError:
-        installed = ", ".join(sorted(str(key) for key in agent_registry))
-        print(
-            f'[agent] Unknown agent "{agent_key}"; installed agents: {installed}',
-            file=sys.stderr,
+        return AgentPairing.resolve(
+            agent_key, server_key, agents=agents, servers=servers
         )
+    except AgentError as e:
+        print(str(e), file=sys.stderr)
         sys.exit(1)
 
 
-def run(argv: list[str] | None = None) -> None:
+def _start_server(
+    pairing: AgentPairing,
+    resolved: ResolvedConfig,
+    workdir: Path,
+    *,
+    dry_run: bool,
+    quiet: bool,
+) -> ServerConnection | None:
+    """Make the chosen server available before the client starts (ADR 019).
+
+    Every check runs before the server is started, and the server before
+    ``.paddock`` is created.
+
+    Args:
+        pairing: The chosen client and server.
+        resolved: The resolved config.
+        workdir: The run's workdir.
+        dry_run: Check everything, but start nothing.
+        quiet: Suppress the server's ``docker run`` line.
+
+    Returns:
+        The connection for a paired client; ``None`` with no server, or for a
+        client chosen beside a server it does not speak to.
+
+    Raises:
+        PaddockEnvironmentError: If the server cannot be used.
+    """
+    server = pairing.server
+    if server is None:
+        return None
+    key = server.SERVER_KEY
+    if pairing.is_paired:
+        DockerCommandBuilder.check_paired_network(
+            resolved.config.get("network"),
+            agent_key=resolved.agent_key,
+            server_key=key,
+        )
+    DockerVersion.require_minimum()
+
+    # The loader resolves settings for every installed server it is given, and
+    # the pairing came from the same registry.
+    assert resolved.server_settings is not None
+    launcher = ServerLauncher(server, resolved.server_settings, environ=os.environ)
+    needs_workdir = pairing.is_paired and server.REQUIRES_WORKDIR_MOUNT
+    result = launcher.launch(
+        workdir=workdir if needs_workdir else None, dry_run=dry_run
+    )
+
+    if result.run_argv is not None and not quiet:
+        print(shlex.join(result.run_argv))
+    if result.drifted:
+        logger.warning(
+            'Server "%s" is running with settings that differ from your '
+            "config; they apply when it is recreated: docker rm -f "
+            "paddock-server-%s",
+            key,
+            key,
+        )
+    if not pairing.is_paired:
+        logger.info(
+            'Server: %s (not connected: agent "%s" speaks no server protocol)',
+            key,
+            resolved.agent_key,
+        )
+        return None
+    logger.info("Server: %s (%s)", key, result.connection.host_url)
+    return result.connection
+
+
+def _prepare_run(
+    agent: BaseAgent,
+    connection: ServerConnection | None,
+    workdir: Path,
+    *,
+    dry_run: bool,
+) -> Mapping[str, VolumeSpec]:
+    """Let a paired client prepare the host for this run (ADR 027).
+
+    A dry run prepares nothing, since the client may call its server and
+    write to the host, and so cannot show the mounts a real run would add.
+
+    Args:
+        agent: The chosen client.
+        connection: The paired server's connection; ``None`` for a client
+            that is not paired, which is never prepared.
+        workdir: The run's workdir.
+        dry_run: Skip the preparation, and say so if the client has one.
+
+    Returns:
+        The extra mounts the client named; none when it was not prepared.
+
+    Raises:
+        PaddockEnvironmentError: If the client cannot prepare the run.
+    """
+    if connection is None:
+        return {}
+    if not dry_run:
+        return agent.prepare_run(connection, workdir)
+    # A client that inherits the hook adds no mounts, so nothing is missing.
+    if type(agent).prepare_run is not BaseAgent.prepare_run:
+        logger.info(
+            "Dry run: skipped the client's run preparation; its mounts are not shown"
+        )
+    return {}
+
+
+def _prepare_image(config: dict[str, Any], agent: BaseAgent) -> None:
+    """Build or pull the image as ``build.policy`` requires, or exit.
+
+    A failed build or pull exits with Docker's status, Docker having already
+    printed why.
+
+    Args:
+        config: The merged config; must contain ``build``.
+        agent: The resolved agent, whose build args a build passes.
+    """
+    source = ImageSourceFactory.from_config(
+        config["build"], agent_build_args=agent.get_build_args(), environ=os.environ
+    )
+    try:
+        refreshed = source.refresh(config["image"])
+    except subprocess.CalledProcessError as e:
+        sys.exit(e.returncode)
+    outcome = "triggered" if refreshed else "skipped (up to date)"
+    logger.info("Image %s: %s", source.action, outcome)
+
+
+def run(
+    argv: list[str] | None = None,
+    *,
+    agents: BaseRegistry[BaseAgent] = agent_registry,
+    servers: BaseRegistry[BaseServer] = server_registry,
+) -> None:
+    """Run paddock.
+
+    Args:
+        argv: The command line, or ``None`` for the process's own.
+        agents: The registry of clients.
+        servers: The registry of servers.
+    """
     parsed = parse_args(argv if argv is not None else sys.argv[1:])
     _setup_logging(parsed.quiet)
 
     workdir = _resolve_workdir(parsed.workdir)
 
-    loader = ConfigLoader()
+    loader = ConfigLoader(agents=agents, servers=servers)
     try:
         resolved = loader.resolve(parsed, workdir, environ=dict(os.environ))
     except* ConfigError as eg:
@@ -99,9 +252,20 @@ def run(argv: list[str] | None = None) -> None:
         sys.exit(1)
 
     config = resolved.config
-    agent = _resolve_agent(config["agent"])
+    pairing = _resolve_pairing(
+        resolved.agent_key, resolved.server_key, agents=agents, servers=servers
+    )
+    agent = pairing.client
 
     try:
+        connection = _start_server(
+            pairing, resolved, workdir, dry_run=parsed.dry_run, quiet=parsed.quiet
+        )
+        # Before the client prepares the run: the preparation may change
+        # its server, which a run that then has no image must not do.
+        if not parsed.dry_run and config.get("build"):
+            _prepare_image(config, agent)
+        run_volumes = _prepare_run(agent, connection, workdir, dry_run=parsed.dry_run)
         with ProjectDirManager(
             workdir,
             readonly=resolved.project_dir_readonly,
@@ -112,9 +276,11 @@ def run(argv: list[str] | None = None) -> None:
                 agent=agent,
                 workdir=workdir,
                 project_dir_volume=project_dir_volume,
+                connection=connection,
+                run_volumes=run_volumes,
             )
             logger.info("Using image: %s", config["image"])
-            logger.info("Agent: %s", config["agent"])
+            logger.info("Agent: %s", resolved.agent_key)
             for host_or_name, container_spec in command_builder.volumes:
                 logger.info("Mounting %s -> %s", host_or_name, container_spec)
             if config.get("network"):
@@ -122,23 +288,9 @@ def run(argv: list[str] | None = None) -> None:
                 logger.info("Other containers on this network:")
                 _log_network_peers(config["network"])
 
-            if not parsed.dry_run and config.get("build"):
-                builder = ImageBuilder()
-                build_args = {
-                    **agent.get_build_args(),
-                    **config["build"].get("args", {}),
-                }
-                built = builder.maybe_build(
-                    build_config=config["build"],
-                    image=config["image"],
-                    build_args=build_args,
-                )
-                logger.info(
-                    "Image build: %s", "triggered" if built else "skipped (up to date)"
-                )
-
             docker_argv = command_builder.build(
-                command=parsed.command, agent_args=parsed.agent_args
+                command=parsed.command,
+                agent_args=[*resolved.extra_args, *parsed.agent_args],
             )
 
             if not parsed.quiet:
@@ -147,7 +299,11 @@ def run(argv: list[str] | None = None) -> None:
             if parsed.dry_run:
                 sys.exit(0)
 
-            result = subprocess.run(docker_argv)
+            result = subprocess.run(
+                docker_argv,
+                env={**os.environ, **command_builder.environment.secrets},
+                check=False,
+            )
             sys.exit(result.returncode)
     except PaddockEnvironmentError as e:
         print(str(e), file=sys.stderr)

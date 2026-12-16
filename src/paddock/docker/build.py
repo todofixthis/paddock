@@ -1,92 +1,95 @@
+import json
 import subprocess
-from datetime import datetime, timedelta, timezone
-from enum import StrEnum
+from datetime import UTC, datetime
 from pathlib import Path
 
 import filters as f
 
+from paddock.docker.source import BuildPolicy, ImageSource
 
-class BuildPolicy(StrEnum):
-    ALWAYS = "always"
-    DAILY = "daily"
-    IF_MISSING = "if-missing"
-    WEEKLY = "weekly"
+# Label every paddock build stamps with its UTC build time. Build policies read
+# an image's age from it, not from ``.Created`` alone (ADR 011).
+BUILT_AT_LABEL = "paddock.built-at"
 
 
-class ImageBuilder:
-    @staticmethod
-    def should_build(policy: BuildPolicy, image_created_at: datetime | None) -> bool:
-        """Determine whether to build the image given the policy and current image age."""
-        match policy:
-            case BuildPolicy.ALWAYS:
-                return True
-            case BuildPolicy.IF_MISSING:
-                return image_created_at is None
-            case BuildPolicy.DAILY:
-                if image_created_at is None:
-                    return True
-                return (datetime.now(timezone.utc) - image_created_at) > timedelta(
-                    hours=24
-                )
-            case BuildPolicy.WEEKLY:
-                if image_created_at is None:
-                    return True
-                return (datetime.now(timezone.utc) - image_created_at) > timedelta(
-                    days=7
-                )
+class ImageBuilder(ImageSource):
+    """Keeps an image current by building it from a Dockerfile (ADR 011)."""
 
-    def get_image_created_at(self, image: str) -> datetime | None:
-        """Return the creation timestamp of a local Docker image, or None if absent."""
-        result = subprocess.run(
-            ["docker", "image", "inspect", "--format={{.Created}}", image],
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode != 0:
-            return None
-        created_str = result.stdout.strip()
-        runner = f.FilterRunner(f.Datetime(), created_str)
-        if not runner.is_valid():
-            return None
-        return runner.cleaned_data
+    action = "build"
 
-    def run_build(
+    def __init__(
         self,
         *,
-        image: str,
+        policy: BuildPolicy,
         dockerfile: Path,
         context: Path,
         build_args: dict[str, str],
     ) -> None:
-        """Run docker build, streaming output to stdout."""
-        argv: list[str | Path] = ["docker", "build", "-t", image, "-f", dockerfile]
-        for key, value in build_args.items():
-            argv += ["--build-arg", f"{key}={value}"]
-        argv.append(context)
-        subprocess.run(argv, check=True)
+        self.policy = policy
+        self.dockerfile = dockerfile
+        self.context = context
+        self.build_args = build_args
 
-    def maybe_build(
-        self,
-        *,
-        build_config: dict,
-        image: str,
-        build_args: dict[str, str],
-    ) -> bool:
+    def refresh(self, image: str) -> bool:
         """
         Build the image if the build policy requires it.
 
-        Returns True if a build was triggered, False if skipped.
+        Args:
+            image: The tag to build.
+
+        Returns:
+            True if a build ran, False if skipped.
         """
-        policy = BuildPolicy(build_config.get("policy", "if-missing"))
-        dockerfile = build_config["dockerfile"]
-        context = build_config.get("context") or dockerfile.parent
-        image_created_at = self.get_image_created_at(image)
-        if self.should_build(policy, image_created_at):
-            self.run_build(
-                image=image,
-                dockerfile=dockerfile,
-                context=context,
-                build_args=build_args,
-            )
-            return True
-        return False
+        if not self.policy.is_due(self.get_image_built_at(image)):
+            return False
+        self.run_build(image)
+        return True
+
+    @staticmethod
+    def get_image_built_at(image: str) -> datetime | None:
+        """
+        Return when paddock last built a local Docker image, or None if absent
+        or neither timestamp parses.
+
+        Reads the ``BUILT_AT_LABEL`` that ``run_build`` stamps, falling back
+        to ``.Created`` for an image paddock didn't build. ``.Created`` alone
+        can't be trusted (ADR 011): a cached build keeps the old value, a
+        Dockerfile adding no layer inherits its base's, and
+        ``SOURCE_DATE_EPOCH`` pins it.
+        """
+        result = subprocess.run(
+            ["docker", "image", "inspect", "--format={{json .}}", image],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            return None
+        inspected = json.loads(result.stdout)
+        labels = (inspected.get("Config") or {}).get("Labels") or {}
+        # A malformed timestamp counts as absent, deliberately: a bad label falls
+        # back to ``.Created``, and with neither valid the image reads as missing,
+        # so the policy rebuilds it, which is a cheap fix.
+        for candidate in (labels.get(BUILT_AT_LABEL), inspected.get("Created")):
+            runner = f.FilterRunner(f.Required | f.Datetime(), candidate)
+            if runner.is_valid():
+                return runner.cleaned_data
+        return None
+
+    def run_build(self, image: str) -> None:
+        """
+        Run docker build, streaming output to stdout.
+
+        Stamps ``BUILT_AT_LABEL`` with the build time, so the image's age
+        reads correctly even when every layer comes from the cache.
+
+        Args:
+            image: The tag to build.
+        """
+        built_at = datetime.now(UTC).isoformat()
+        argv: list[str | Path] = ["docker", "build", "-t", image, "-f", self.dockerfile]
+        argv += ["--label", f"{BUILT_AT_LABEL}={built_at}"]
+        for key, value in self.build_args.items():
+            argv += ["--build-arg", f"{key}={value}"]
+        argv.append(self.context)
+        subprocess.run(argv, check=True)
