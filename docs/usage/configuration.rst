@@ -49,15 +49,18 @@ weight; on conflict, the higher weight wins, per key as :ref:`Precedence
 or ``--workdir`` (see :ref:`Run options <usage/configuration:Run options>`). Every file
 is optional, but some source must supply :ref:`image <usage-configuration-image>`.
 
-.. note::
+.. warning::
 
    **Setting** ``XDG_CONFIG_HOME`` **with a config already in** ``~/.config``
 
-   If ``XDG_CONFIG_HOME`` points somewhere other than ``~/.config`` and has no
-   ``paddock/config.toml``, paddock reads ``~/.config/paddock/config.toml`` instead,
-   with a warning to move it; that fallback goes in paddock 2.0. When both files exist,
-   paddock reads the XDG one and warns that the other is ignored. So move an existing
-   file rather than starting a new one.
+   If ``XDG_CONFIG_HOME`` points somewhere other than ``~/.config``, paddock reads only
+   ``$XDG_CONFIG_HOME/paddock/config.toml``. A file left at
+   ``~/.config/paddock/config.toml`` is ignored with a warning, which ``--quiet``
+   hides, so your image and
+   allowlist grants seem to vanish. Move the existing file rather than starting a new
+   one, then set ``XDG_CONFIG_HOME`` the same way everywhere you run paddock (IDE,
+   cron, ``sudo``): a run without it reads only ``~/.config/paddock/``, finds nothing
+   there, and prints no warning about it.
 
 Precedence
 ~~~~~~~~~~
@@ -1258,7 +1261,9 @@ page.
 
 ``[final:image] Non-empty value expected.``
    No source sets :ref:`image <usage-configuration-image>`. Set it in your user file or
-   pass ``--image``.
+   pass ``--image``. If you set it in your user file, check ``XDG_CONFIG_HOME``: when it
+   is set, paddock reads only ``$XDG_CONFIG_HOME/paddock/``, and a file left in
+   ``~/.config/paddock/`` is ignored.
 
 A Docker error right after ``Pulling …``
    :ref:`build.policy <usage-configuration-buildpolicy>` is pulling the image, and the
@@ -1273,11 +1278,14 @@ A Docker error right after ``Pulling …``
    ``--workdir``, or the current directory, isn't a directory. paddock stops before
    reading any config.
 
-``Reading user config from … because XDG_CONFIG_HOME is set and … does not exist. This fallback is deprecated …``
+``Ignoring … because XDG_CONFIG_HOME is set; … does not exist, so no user config was read. …``
    Your user file is still at ``~/.config/paddock/config.toml``, but ``XDG_CONFIG_HOME``
-   points elsewhere. Move it to the path the warning gives; paddock 2.0 stops reading
-   the old one. Set ``XDG_CONFIG_HOME`` everywhere you run paddock (IDE, cron,
-   ``sudo``): a run without it reads only ``~/.config/paddock/``.
+   points elsewhere, so paddock read no user config at all. Move the file to the path
+   the warning gives, or run paddock without the variable (``env -u XDG_CONFIG_HOME
+   paddock``); unsetting it in your shell profile moves every XDG-aware tool's config,
+   not only paddock's. Set ``XDG_CONFIG_HOME`` the same way
+   everywhere you run paddock (IDE, cron, ``sudo``): a run without it reads only
+   ``~/.config/paddock/``.
 
 ``Ignoring … because XDG_CONFIG_HOME is set; reading user config from ….``
    You have a user file in both places, and paddock reads only the XDG one. Merge what

@@ -24,8 +24,7 @@ precedence, reference table and directives where they are.
 
 Seven cross-references use the section's generated label
 (`usage/configuration:Troubleshooting`, `usage/configuration:Agent servers`), which
-names the file, and `docs/future/v2-deprecations.md` names the section in prose. All
-need rewriting; give the moved sections explicit labels in the style of
+names the file. All need rewriting; give the moved sections explicit labels in the style of
 `usage-configuration-agent`, so the next move breaks nothing. A missed reference
 fails the docs build unless a stub heading is kept: `usage/configuration:Troubleshooting`
 then resolves to the stub, and the build passes with the reference pointing at it.

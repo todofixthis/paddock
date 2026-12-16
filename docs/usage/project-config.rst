@@ -54,12 +54,16 @@ to be — see :ref:`The allowlist <usage/project-config:The allowlist>`.
 Enabling project-level config
 -----------------------------
 
-Project-level config is **off by default (blocked)**. Grant it the narrowest set of keys
-the project needs, for that project only, in your user config — the file paddock reads,
-described under :ref:`Overview <usage/project-config:Overview>`. If ``XDG_CONFIG_HOME``
-points somewhere other than ``~/.config`` and your config is still at
+Project-level config is **off by default (blocked)**. If ``XDG_CONFIG_HOME`` points
+somewhere other than ``~/.config`` and your config is still at
 ``~/.config/paddock/config.toml``, move it to ``$XDG_CONFIG_HOME/paddock/`` first rather
-than starting a new file there, or paddock will stop reading the old one:
+than starting a new file there, since paddock doesn't read the old one. Then set
+``XDG_CONFIG_HOME`` the same way everywhere you run paddock (see :ref:`Where
+configuration comes from <usage/configuration:Where configuration comes from>`).
+
+Grant the project file the narrowest set of keys the project needs, for that project
+only, in your user config — the file paddock reads, described under :ref:`Overview
+<usage/project-config:Overview>`:
 
 .. code:: toml
 
@@ -351,8 +355,10 @@ For errors not specific to project config, see :ref:`Troubleshooting
    that ``<path>`` is exactly the resolved workdir: not a symlink, and not a parent of
    the directory you ran paddock from (see the note under :ref:`Per-project overrides
    <usage/project-config:Per-project overrides>`). The ``--workdir=`` in the ``docker
-   run`` line paddock prints is the path to match. See :ref:`Enabling project-level
-   config <usage/project-config:Enabling project-level config>`.
+   run`` line paddock prints is the path to match. With ``XDG_CONFIG_HOME`` set, paddock
+   reads only ``$XDG_CONFIG_HOME/paddock/``, so a grant in a file left in
+   ``~/.config/paddock/`` doesn't apply. See :ref:`Enabling project-level config
+   <usage/project-config:Enabling project-level config>`.
 
 Project config is loaded but some keys are ignored
    The allowlist is restricting which keys the project config may contribute. Check

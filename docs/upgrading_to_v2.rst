@@ -38,6 +38,47 @@ and uv install with no extra flags.
 If something else in the environment needs the old major, keep paddock 1.1 there
 until that package supports the new one.
 
+paddock ignores your config in ``~/.config/paddock``
+----------------------------------------------------
+
+.. code-block:: text
+
+   Ignoring /home/alice/.config/paddock/config.toml because XDG_CONFIG_HOME is set; /home/alice/.local/config/paddock/config.toml does not exist, so no user config was read. Move /home/alice/.config/paddock/config.toml to /home/alice/.local/config/paddock/config.toml, or unset XDG_CONFIG_HOME.
+   [final:image] Non-empty value expected.
+
+With ``XDG_CONFIG_HOME`` set to somewhere other than ``~/.config``, paddock 2
+reads only ``$XDG_CONFIG_HOME/paddock/config.toml``. paddock 1.1.0 fell back to
+``~/.config/paddock/config.toml`` when that file was missing, with a deprecation
+warning. ``--quiet`` hides the paddock 2 warning above, as it hid paddock 1.1's.
+If you run with ``--quiet`` and set ``XDG_CONFIG_HOME``, check where your file
+is before you rely on a run.
+
+The run stops on ``[final:image]`` only if no other source sets ``image``.
+Otherwise it goes ahead without anything else in your user config, including
+your ``[projects]`` entries and allowlist grants, so paddock drops every key a
+project file sets.
+
+To fix it, move the file to the path the warning names. With the warning's
+paths:
+
+.. code-block:: bash
+
+   mkdir -p /home/alice/.local/config/paddock
+   mv /home/alice/.config/paddock/config.toml /home/alice/.local/config/paddock/config.toml
+
+Alternatively, run paddock without ``XDG_CONFIG_HOME``, as in
+``env -u XDG_CONFIG_HOME paddock``. Unsetting it in your shell profile moves the
+config of every tool that reads it, not only paddock's.
+
+.. warning::
+
+   **A run without** ``XDG_CONFIG_HOME`` **reads only** ``~/.config/paddock/``
+
+   Whichever fix you choose, every place you run paddock, such as an IDE, cron or
+   ``sudo``, needs ``XDG_CONFIG_HOME`` set the same way. After you move the file,
+   a run without the variable finds no user config and prints no warning about
+   it.
+
 A ``PADDOCK_*`` environment variable stops the run
 --------------------------------------------------
 
