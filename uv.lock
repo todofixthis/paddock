@@ -1040,7 +1040,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "phx-class-registry", specifier = ">=6.0.0,<6.1.0" },
-    { name = "phx-filters", specifier = ">=4.0.0a2,<5" },
+    { name = "phx-filters", specifier = ">=4.0.0b1,<5" },
 ]
 
 [package.metadata.requires-dev]

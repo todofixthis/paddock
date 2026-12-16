@@ -20,15 +20,17 @@ container to wherever it is mounted.
 - What to do when the variable names a directory that does not exist.
 - Whether a relative value is resolved against the directory paddock ran in or
   rejected.
-- Whether this is the `claude` agent's alone. The planned Omnigent client, which runs
-  Claude Code through another tool, is to keep Claude's config in a volume of paddock's
-  own, apart from the host's (see the design doc below), and would then ignore the
-  host's variable by design.
+- Whether this is the `claude` agent's alone. The Omnigent client (`omnigent-claude`),
+  which runs Claude Code through another tool, keeps Claude's config in the volume
+  `paddock-client-claude-config`, apart from the host's, so it ignores the host's
+  variable by design. ADR 027 intends the `claude` agent to use the same volume for its
+  own config; if the `claude` agent moves off the host's `~/.claude`, this item
+  may no longer apply.
 - Whether `config.allowlist` has a say: an environment variable would then change what
   paddock mounts.
 
 ## Why deferred
 
-Raised while deciding where the planned Omnigent client keeps Claude's config
-(`docs/superpowers/specs/2026-11-15-agent-client-server-design.md`, "Omnigent"). It is a fault in
-the `claude` agent as it stands, apart from that work.
+Raised while deciding where the Omnigent client keeps Claude's config (ADR 027,
+`docs/adr/027-give-omnigent-s-clients-one-shared-account-that-paddock-creates.md`).
+It is a fault in the `claude` agent as it stands, apart from that work.

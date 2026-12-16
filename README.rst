@@ -16,6 +16,8 @@ Usage guides and API reference: https://phx-paddock.readthedocs.io/
 .. image:: https://img.shields.io/badge/licence-MIT-blue.svg
    :alt: MIT Licence
 
+- Upgrading from paddock 1? Read `Upgrading to paddock v2 <https://phx-paddock.readthedocs.io/en/latest/upgrading_to_v2.html>`_.
+
 .. contents:: Contents
    :backlinks: none
    :depth: 1
