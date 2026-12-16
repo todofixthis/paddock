@@ -30,7 +30,7 @@ user on every run until they say they have read it.
 ## Why deferred
 
 It changes how every warning is emitted, which is wider than the agent-server mahi
-that raised it (`docs/superpowers/specs/2026-11-15-agent-client-server-design.md`).
+that raised it (ADR 021, `docs/adr/021-keep-opencode-s-server-state-in-named-volumes.md`).
 First candidates once it exists: server drift, which warns today, and two warnings
 that do not exist yet, for a host directory mounted over a server's own volume and for
 `project_toml` granted under a server's read-write mounts (ADR 019).

@@ -68,18 +68,17 @@ def test_resolve_reads_user_config_from_xdg_config_home(tmp_path: Path) -> None:
     assert r.config["image"] == "ubuntu:24.04"
 
 
-def test_resolve_falls_back_to_legacy_user_config(
+def test_resolve_ignores_legacy_user_config_when_xdg_config_home_set(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """resolve() still loads ~/.config/paddock/config.toml when XDG_CONFIG_HOME
-    is set but holds no paddock config."""
+    """resolve() skips ~/.config/paddock/config.toml when XDG_CONFIG_HOME is set."""
     _setup_home(tmp_path, monkeypatch, 'image = "ubuntu:22.04"\n')
-    r = ConfigLoader().resolve(
-        _empty_parsed(),
-        workdir=tmp_path,
-        environ={"XDG_CONFIG_HOME": str(tmp_path / "xdg")},
-    )
-    assert r.config["image"] == "ubuntu:22.04"
+    with pytest.raises(ExceptionGroup, match="config validation failed"):
+        ConfigLoader().resolve(
+            _empty_parsed(),
+            workdir=tmp_path,
+            environ={"XDG_CONFIG_HOME": str(tmp_path / "xdg")},
+        )
 
 
 def test_resolve_returns_config_dict(

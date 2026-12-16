@@ -21,5 +21,5 @@ server, instead of only stopping.
 ## Why deferred
 
 Out of scope for the first agent-server mahi
-(`docs/superpowers/specs/2026-11-15-agent-client-server-design.md`). It fits
+(ADR 019, `docs/adr/019-run-one-shared-container-per-agent-server.md`). It fits
 `paddock service` (`cli-subcommands.md`).

@@ -27,5 +27,5 @@ command (ADR 007), so there is nowhere to put one.
 ## Why deferred
 
 Raised while designing agent servers
-(`docs/superpowers/specs/2026-11-15-agent-client-server-design.md`). Server-management
+(ADR 019, `docs/adr/019-run-one-shared-container-per-agent-server.md`). Server-management
 flags were left out of that mahi so they would not need deprecating here.

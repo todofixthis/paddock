@@ -13,3 +13,4 @@
    :hidden:
 
    api
+   upgrading_to_v2

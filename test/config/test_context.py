@@ -103,23 +103,23 @@ def _write_config(path: Path) -> Path:
     return path
 
 
-def test_default_user_config_path_falls_back_to_legacy_with_warning(
+def test_default_user_config_path_ignores_legacy_when_xdg_missing(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """With XDG_CONFIG_HOME set but no config there, an existing
-    ~/.config/paddock/config.toml is used, with a deprecation warning."""
+    """A missing XDG config is returned, and the ignored legacy one reported."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     legacy = _write_config(tmp_path / "home" / ".config" / "paddock" / "config.toml")
-    xdg = tmp_path / "xdg"
+    xdg = tmp_path / "xdg" / "paddock" / "config.toml"
     with caplog.at_level(logging.WARNING, logger="paddock"):
-        path = ConfigContext.default_user_config_path({"XDG_CONFIG_HOME": str(xdg)})
-    assert path == legacy
+        path = ConfigContext.default_user_config_path(
+            {"XDG_CONFIG_HOME": str(tmp_path / "xdg")}
+        )
+    assert path == xdg
     assert [rec.message for rec in caplog.records] == [
         (
-            f"Reading user config from {legacy} because XDG_CONFIG_HOME is set and "
-            f"{xdg / 'paddock' / 'config.toml'} does not exist. This fallback is "
-            "deprecated and will be removed in paddock 2.0; move the file to "
-            f"{xdg / 'paddock' / 'config.toml'}."
+            f"Ignoring {legacy} because XDG_CONFIG_HOME is set; {xdg} does not "
+            f"exist, so no user config was read. Move {legacy} to {xdg}, or unset "
+            "XDG_CONFIG_HOME."
         )
     ]
 

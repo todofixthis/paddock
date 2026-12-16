@@ -1,10 +1,10 @@
 # Let Users Control an Agent's Environment and Common Settings
 
 Paddock passes a container the environment variables its agent's class chooses, and a
-user cannot add to them or change them. Telemetry is the case that raised it: the client of Omnigent, an agent planned in
-`docs/superpowers/specs/2026-11-15-agent-client-server-design.md`, sends it unless a
-variable of its own is set. Each agent spells such a switch differently, and a user who
-wants it off has to bake the variable into their image.
+user cannot add to them or change them. Telemetry is the case that raised it: Omnigent's
+client (`omnigent-claude`; see `docs/usage/agents/omnigent.rst`) sends it unless a
+variable of its own is set. Each agent spells such a switch differently, and a user
+who wants it off has to bake the variable into their image.
 
 ## Suggested change
 

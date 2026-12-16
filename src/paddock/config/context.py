@@ -49,10 +49,9 @@ class ConfigContext:
         redirect ``$HOME`` see the updated value.
 
         Where ``XDG_CONFIG_HOME`` names somewhere other than ``~/.config``,
-        a config left at ``~/.config/paddock/config.toml`` is still honoured
-        when the XDG one is missing, with a deprecation warning, and reported
-        as ignored when both exist. The fallback goes in paddock 2.0; see
-        ``docs/future/v2-deprecations.md``.
+        a config left at ``~/.config/paddock/config.toml`` is never read, but
+        is reported as ignored, so a user whose config seems to vanish learns
+        which file to move. The XDG path is returned even when it is missing.
 
         Args:
             environ: Environment variable mapping to read ``XDG_CONFIG_HOME``
@@ -72,14 +71,15 @@ class ConfigContext:
 
         if not xdg.exists():
             logger.warning(
-                "Reading user config from %s because XDG_CONFIG_HOME is set and "
-                "%s does not exist. This fallback is deprecated and will be "
-                "removed in paddock 2.0; move the file to %s.",
+                "Ignoring %s because XDG_CONFIG_HOME is set; %s does not exist, "
+                "so no user config was read. Move %s to %s, or unset "
+                "XDG_CONFIG_HOME.",
                 legacy,
                 xdg,
+                legacy,
                 xdg,
             )
-            return legacy
+            return xdg
 
         # XDG_CONFIG_HOME may reach ~/.config itself, directly or through a
         # symlink, in which case the two paths name one file.
