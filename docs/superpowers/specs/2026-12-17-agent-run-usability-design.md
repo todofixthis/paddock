@@ -265,23 +265,12 @@ The ADR records the research above as its evidence, names `AGENT` (ADR 022) as t
 earlier build argument that chooses what to install, and explains how the rule relates
 to ADR 016, which pins versions but chooses nothing.
 
-### `OMNIGENT_EXTRAS`: awaiting a decision
+### No `OMNIGENT_EXTRAS`
 
-Under the rule, no Omnigent extra qualifies today, so the default is to drop
-`OMNIGENT_EXTRAS`: the ADR then records that no bundled agent takes such an argument yet,
-and part 2 ships the ADR and the Databricks recipe. If the argument ships anyway, as
-speculative, build it as follows:
-
-- Add `ARG OMNIGENT_EXTRAS=` to `images/omnigent-claude.Dockerfile`, empty by default.
-  When it is empty, install `omnigent==${OMNIGENT_VERSION}` exactly as today. When it is
-  set, install `omnigent[${OMNIGENT_EXTRAS}]==${OMNIGENT_VERSION}`. Place the `ARG`
-  directly above the install step, as the comment at the top of the file explains. It
-  carries no `# renovate:` annotation, since it pins nothing.
-- Add an `omnigent-claude` entry with an extra set to the `image` matrix in
-  `.github/workflows/project.yml`, which needs a build-arguments field, and have the
-  smoke test import the extra's module.
-- Add the argument to the `omnigent-claude.Dockerfile` table in `README.rst` and to
-  `docs/usage/agents/omnigent.rst`, with an example under `build.args`.
+Under the rule, no Omnigent extra qualifies today, so `images/omnigent-claude.Dockerfile`
+gains no build argument. The user chose this after reading the research. The ADR records
+that no bundled agent takes such an argument yet, and part 2 ships the ADR and the
+Databricks recipe. Close #125's `OMNIGENT_EXTRAS` to-do items with a link to the ADR.
 
 ### The Databricks recipe
 
@@ -290,8 +279,7 @@ Put it in `docs/usage/agents/omnigent.rst`. It contains:
 - A Dockerfile that starts `FROM` the locally built bundled image and installs
   `omnigent[databricks]` into `/opt/omnigent` at the same version as the base, as
   #125's workaround does, then adds `uv`, `sudo` and the `databricks` CLI. Follow the
-  download and checksum rules the bundled Dockerfiles follow. A `FROM` line can't change
-  the base's build arguments, so the recipe doesn't use `OMNIGENT_EXTRAS`.
+  download and checksum rules the bundled Dockerfiles follow.
 - Instructions to build that Dockerfile under its own tag and set `image` to it, with
   #125's warning: a `build.dockerfile` that points at the bundled Dockerfile under the
   same tag replaces the derived image.
