@@ -129,10 +129,9 @@ no network, so this check is yours to run.
 
    Expected: your own user owns, or can read, each project directory and its `.jsonl`
    file. If either is unreadable to you (owned by root with mode 0700, say), report
-   the `ls` output: that is the failure that hides every hint. On Linux it can show up
-   as early as step 2: the run quits before any message, so no hint is expected there
-   anyway, and the failure stays hidden until step 3 prints no hint either. Run the
-   `ls` after step 3 whatever happened.
+   the `ls` output: that is the failure that hides every hint. On Linux the failure
+   shows only at step 3, as a missing hint. Run the `ls` after step 3 whatever
+   happened.
 
 6. Paste back the `Resume with:` output from step 3, the results of both commands in
    step 4, and the `ls` output from step 5.
