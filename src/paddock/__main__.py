@@ -3,13 +3,14 @@ import os
 import shlex
 import subprocess
 import sys
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from class_registry.base import BaseRegistry
 
-from paddock.agents import BaseAgent, agent_registry
+from paddock.agents import BaseAgent, FinishedRun, agent_registry
 from paddock.agents.errors import AgentError
 from paddock.agents.pairing import AgentPairing
 from paddock.agents.servers import BaseServer, ServerConnection, server_registry
@@ -22,6 +23,7 @@ from paddock.docker.builder import DockerCommandBuilder
 from paddock.docker.factory import ImageSourceFactory
 from paddock.docker.server import ServerLauncher
 from paddock.docker.version import DockerVersion
+from paddock.run_output import RunOutput
 
 logger = logging.getLogger("paddock")
 
@@ -225,6 +227,30 @@ def _prepare_image(config: dict[str, Any], agent: BaseAgent) -> None:
     logger.info("Image %s: %s", source.action, outcome)
 
 
+def _resume_args(agent: BaseAgent, finished: FinishedRun) -> list[str] | None:
+    """Ask the client for the arguments that resume its run's session.
+
+    Clients come from entry points, so a third party's hook may raise; that
+    costs the hint, never the client's exit code (ADR 028).
+
+    Args:
+        agent: The client that ran.
+        finished: What the client may need to know of its run.
+
+    Returns:
+        The client's resume arguments, or ``None`` for no hint.
+    """
+    try:
+        return agent.get_resume_args(finished)
+    # Blind on purpose: any exception from a third party's hook costs only the
+    # hint. ruff reads its suppression only from the line it reports.
+    except Exception as e:  # noqa: BLE001
+        logger.warning(
+            'Agent "%s" could not name the session to resume: %s', agent.AGENT_KEY, e
+        )
+        return None
+
+
 def run(
     argv: list[str] | None = None,
     *,
@@ -256,6 +282,7 @@ def run(
         resolved.agent_key, resolved.server_key, agents=agents, servers=servers
     )
     agent = pairing.client
+    resume_args: list[str] | None = None
 
     try:
         connection = _start_server(
@@ -288,9 +315,11 @@ def run(
                 logger.info("Other containers on this network:")
                 _log_network_peers(config["network"])
 
+            agent_args = [*resolved.extra_args, *parsed.agent_args]
+            # Built once, so the client's run hook runs once and the printed
+            # command is the one executed.
             docker_argv = command_builder.build(
-                command=parsed.command,
-                agent_args=[*resolved.extra_args, *parsed.agent_args],
+                command=parsed.command, agent_args=agent_args
             )
 
             if not parsed.quiet:
@@ -299,12 +328,34 @@ def run(
             if parsed.dry_run:
                 sys.exit(0)
 
+            # The printed commands go to stdout and the markers to stderr;
+            # flushed so a piped stdout still shows the commands first.
+            sys.stdout.flush()
+            RunOutput.started(resolved.agent_key)
+            started_at = time.time()
             result = subprocess.run(
                 docker_argv,
                 env={**os.environ, **command_builder.environment.secrets},
                 check=False,
             )
-            sys.exit(result.returncode)
+            exit_code = result.returncode
+            RunOutput.exited(resolved.agent_key, exit_code)
+            # A replacement command ran no client session to resume (ADR 007).
+            if not parsed.command:
+                resume_args = _resume_args(
+                    agent,
+                    FinishedRun(
+                        agent_args=tuple(agent_args),
+                        connection=connection,
+                        started_at=started_at,
+                        workdir=workdir,
+                    ),
+                )
+        # After the block, so any warning about leaving ``.paddock`` in place
+        # comes first and the hint is the last thing paddock prints.
+        if resume_args is not None:
+            RunOutput.resume_hint(parsed.paddock_args, resume_args)
+        sys.exit(exit_code)
     except PaddockEnvironmentError as e:
         print(str(e), file=sys.stderr)
         sys.exit(1)

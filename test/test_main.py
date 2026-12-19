@@ -1,7 +1,7 @@
 import logging
 import shlex
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from unittest.mock import DEFAULT, Mock
 
@@ -10,7 +10,7 @@ from class_registry import ClassRegistry
 from pytest_mock import MockerFixture
 
 from paddock.__main__ import run
-from paddock.agents import BaseAgent
+from paddock.agents import BaseAgent, FinishedRun
 from paddock.agents.servers import BaseServer, ServerConnection
 from paddock.config.errors import PaddockEnvironmentError
 from paddock.config.filters import VolumeSpec
@@ -1237,3 +1237,275 @@ def test_failed_image_build_stops_before_the_run_preparation(
     assert paired.run() == 3
     hook.assert_not_called()
     paired.docker.assert_not_called()
+
+
+_STARTED = "▶️ paddock: plain started"
+_RESUME_ARGS = ["-s", "ses_1"]
+
+
+def _hooked(
+    base: type[BaseAgent],
+    *,
+    resume: Mock | None = None,
+    run_args: Mock | None = None,
+) -> type[BaseAgent]:
+    """A client like ``base`` whose run and resume hooks hand their calls to mocks.
+
+    Args:
+        base: The client to extend.
+        resume: Takes ``get_resume_args`` calls; returns the resume arguments
+            when omitted.
+        run_args: Takes ``get_run_args`` calls; returns none when omitted.
+    """
+    resume_hook = resume or Mock(return_value=_RESUME_ARGS)
+    run_args_hook = run_args or Mock(return_value=[])
+
+    class _Hooked(base):  # type: ignore[valid-type, misc]
+        def get_run_args(self, agent_args: Sequence[str]) -> list[str]:
+            added: list[str] = run_args_hook(agent_args)
+            return added
+
+        def get_resume_args(self, run: FinishedRun) -> list[str] | None:
+            resumed: list[str] | None = resume_hook(run)
+            return resumed
+
+    return _Hooked
+
+
+def _plain_run(
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    config: str = "",
+    resume: Mock | None = None,
+    run_args: Mock | None = None,
+) -> _ServerRun:
+    """A run of the server-less ``plain`` client with hooked run and resume args."""
+    return _ServerRun(
+        mocker,
+        tmp_path,
+        monkeypatch,
+        config='agent = "plain"\n' + config,
+        client=_hooked(_Plain, resume=resume, run_args=run_args),
+    )
+
+
+def _messages(records: Sequence[logging.LogRecord]) -> list[str]:
+    """The messages of the ``paddock`` logger's records, in order."""
+    return [r.getMessage() for r in records if r.name == "paddock"]
+
+
+def _docker_exits(code: int, before: Callable[[], None]) -> Callable[..., Mock]:
+    """A ``subprocess.run`` side effect returning ``code`` after calling ``before``."""
+
+    def side_effect(*args: object, **kwargs: object) -> Mock:
+        before()
+        return Mock(returncode=code)
+
+    return side_effect
+
+
+def test_real_run_marks_the_agent_output_and_ends_with_the_hint(
+    caplog: pytest.LogCaptureFixture,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The log records show the start marker before docker runs, the end marker with docker's exit code after it, and the hint as its last two lines."""
+    plain = _plain_run(mocker, tmp_path, monkeypatch)
+    seen: list[int] = []
+
+    def count_records() -> None:
+        argv = plain.docker.call_args.args[0]
+        assert argv[:2] == ["docker", "run"]
+        seen.append(len(caplog.records))
+
+    plain.docker.side_effect = _docker_exits(0, count_records)
+    with caplog.at_level(logging.INFO, logger="paddock"):
+        assert plain.run() == 0
+    messages = [r.getMessage() for r in caplog.records]
+    assert seen == [messages.index(_STARTED) + 1]
+    assert messages.index("⏹️ paddock: plain exited with code 0") == seen[0]
+    assert messages[-2:] == ["Resume with:", "paddock -- -s ses_1"]
+
+
+def test_hint_follows_the_paddock_directory_warning(
+    caplog: pytest.LogCaptureFixture,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A .paddock left in place is warned about before the hint, which stays last."""
+    plain = _plain_run(
+        mocker,
+        tmp_path,
+        monkeypatch,
+        config="[config.allowlist]\nproject_toml = true\n",
+    )
+
+    def write_into_paddock_dir() -> None:
+        (plain.workdir / ".paddock" / "left.txt").write_text("x")
+
+    plain.docker.side_effect = _docker_exits(0, write_into_paddock_dir)
+    with caplog.at_level(logging.INFO, logger="paddock"):
+        assert plain.run("--agent", "plain") == 0
+    messages = [r.getMessage() for r in caplog.records]
+    warning = next(i for i, m in enumerate(messages) if "leaving in place" in m)
+    assert messages[-2:] == ["Resume with:", "paddock --agent plain -- -s ses_1"]
+    assert warning < len(messages) - 2
+
+
+def test_raising_resume_hook_keeps_the_exit_code(
+    caplog: pytest.LogCaptureFixture,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A get_resume_args that raises (a third-party client, say) logs a warning, prints no hint, and docker's 3 stays 3."""
+    resume = Mock(side_effect=RuntimeError("store unreadable"))
+    plain = _plain_run(mocker, tmp_path, monkeypatch, resume=resume)
+    plain.docker.return_value.returncode = 3
+    with caplog.at_level(logging.INFO, logger="paddock"):
+        assert plain.run() == 3
+    resume.assert_called_once()
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("store unreadable" in r.getMessage() for r in warnings)
+    assert "Resume with:" not in [r.getMessage() for r in caplog.records]
+
+
+def test_replacement_command_prints_no_hint(
+    caplog: pytest.LogCaptureFixture,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`paddock bash` runs a replacement command, so get_resume_args is never called."""
+    resume = Mock(return_value=_RESUME_ARGS)
+    run_args = Mock(return_value=["--run"])
+    plain = _plain_run(mocker, tmp_path, monkeypatch, resume=resume, run_args=run_args)
+    with caplog.at_level(logging.INFO, logger="paddock"):
+        assert plain.run("bash") == 0
+    resume.assert_not_called()
+    run_args.assert_not_called()
+    assert plain.docker.call_args.args[0][-2:] == ["img", "bash"]
+    assert "Resume with:" not in [r.getMessage() for r in caplog.records]
+
+
+def test_dry_run_prints_no_markers_and_no_hint(
+    caplog: pytest.LogCaptureFixture,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dry run starts no client, so it logs neither marker and never calls get_resume_args."""
+    resume = Mock(return_value=_RESUME_ARGS)
+    plain = _plain_run(mocker, tmp_path, monkeypatch, resume=resume)
+    with caplog.at_level(logging.INFO, logger="paddock"):
+        assert plain.run("--dry-run") == 0
+    resume.assert_not_called()
+    messages = [r.getMessage() for r in caplog.records]
+    assert not [m for m in messages if m.startswith(("▶️ paddock:", "⏹️ paddock:"))]
+    assert "Resume with:" not in messages
+
+
+def test_quiet_run_prints_no_markers_and_no_hint(
+    paddock_log_records: list[logging.LogRecord],
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """--quiet silences the markers and the hint: paddock_log_records stays empty."""
+    plain = _plain_run(mocker, tmp_path, monkeypatch)
+    assert plain.run("--quiet") == 0
+    assert paddock_log_records == []
+
+
+def test_log_record_fixture_captures_a_normal_run(
+    paddock_log_records: list[logging.LogRecord],
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The same run without --quiet leaves the start marker in paddock_log_records, so the quiet test can fail."""
+    plain = _plain_run(mocker, tmp_path, monkeypatch)
+    assert plain.run() == 0
+    assert _STARTED in _messages(paddock_log_records)
+
+
+def test_exit_code_is_the_clients_when_there_is_a_hint(
+    caplog: pytest.LogCaptureFixture,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hint never changes paddock's exit code: docker's 3 stays 3."""
+    plain = _plain_run(mocker, tmp_path, monkeypatch)
+    plain.docker.return_value.returncode = 3
+    with caplog.at_level(logging.INFO, logger="paddock"):
+        assert plain.run() == 3
+    messages = [r.getMessage() for r in caplog.records]
+    assert "⏹️ paddock: plain exited with code 3" in messages
+    assert messages[-2:] == ["Resume with:", "paddock -- -s ses_1"]
+
+
+def test_resume_hook_gets_the_finished_run(
+    mocker: MockerFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """get_resume_args sees the run's agent args, workdir and a start time taken before docker ran."""
+    resume = Mock(return_value=None)
+    plain = _plain_run(
+        mocker,
+        tmp_path,
+        monkeypatch,
+        config='[agents.plain]\nextra_args = ["--extra"]\n',
+        resume=resume,
+    )
+    mocker.patch("paddock.__main__.time.time", return_value=1234.5)
+    assert plain.run("--", "user") == 0
+    assert resume.call_args.args[0] == FinishedRun(
+        agent_args=("--extra", "user"),
+        connection=None,
+        started_at=1234.5,
+        workdir=plain.workdir,
+    )
+
+
+def test_run_args_are_placed_before_extra_args(
+    mocker: MockerFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """get_run_args' result follows the command and server arguments and precedes extra_args and the user's arguments."""
+    run_args = Mock(return_value=["--run"])
+    paired = _ServerRun(
+        mocker,
+        tmp_path,
+        monkeypatch,
+        config='agent = "paired"\n[agents.paired]\nextra_args = ["--extra"]\n',
+        client=_hooked(_Paired, run_args=run_args),
+    )
+    assert paired.run("--", "user") == 0
+    run_args.assert_called_once_with(["--extra", "user"])
+    assert paired.docker.call_args.args[0][-7:] == [
+        "img",
+        "paired",
+        "--server",
+        "http://paddock-server-srv:1234",
+        "--run",
+        "--extra",
+        "user",
+    ]
+
+
+def test_printed_command_is_the_one_executed(
+    capsys: pytest.CaptureFixture[str],
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With a get_run_args returning a fresh value per call, it runs once, and the printed command is subprocess.run's argv."""
+    run_args = Mock(side_effect=[["--session-id", "first"], ["--session-id", "next"]])
+    plain = _plain_run(mocker, tmp_path, monkeypatch, run_args=run_args)
+    assert plain.run() == 0
+    run_args.assert_called_once()
+    printed = capsys.readouterr().out.replace(" \\\n", " ")
+    assert shlex.split(printed) == plain.docker.call_args.args[0]

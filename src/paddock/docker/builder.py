@@ -57,8 +57,10 @@ class DockerCommandBuilder:
 
         Args:
             command: Replaces the agent's command when non-empty.
-            agent_args: Appended to the agent's command; ignored when
-                ``command`` replaces it.
+            agent_args: Appended to the agent's command, after the
+                client's own run arguments; ignored when ``command``
+                replaces it, and then the client's run arguments are not
+                asked for.
         """
         argv = ["docker", "run", "--rm", "-it"]
         argv += ["--name", self._resolve_container_name()]
@@ -69,7 +71,14 @@ class DockerCommandBuilder:
             argv += ["--network", network]
         argv += self.environment.flags()
         argv.append(self._config["image"])
-        argv += command if command else [*self._agent_command(), *agent_args]
+        if command:
+            argv += command
+        else:
+            argv += [
+                *self._agent_command(),
+                *self._agent.get_run_args(agent_args),
+                *agent_args,
+            ]
         return argv
 
     @cached_property

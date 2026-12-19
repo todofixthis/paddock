@@ -34,6 +34,8 @@ class ParsedArgs:
     dry_run: bool
     image: str | None
     network: str | None
+    # Every token before the first '--' or positional, as the user typed it.
+    paddock_args: list[str]
     quiet: bool
     volumes: dict[str, str]
     workdir: str | None
@@ -170,6 +172,7 @@ def parse_args(argv: list[str]) -> ParsedArgs:
         dry_run=namespace.dry_run,
         image=namespace.image,
         network=namespace.network,
+        paddock_args=paddock_argv,
         quiet=namespace.quiet,
         volumes=volumes,
         workdir=namespace.workdir,
