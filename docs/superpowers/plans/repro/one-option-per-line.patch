@@ -1,0 +1,21 @@
+diff --git a/src/paddock/__main__.py b/src/paddock/__main__.py
+--- a/src/paddock/__main__.py
++++ b/src/paddock/__main__.py
+@@ -147,7 +147,7 @@ def _start_server(
+     )
+
+     if result.run_argv is not None and not quiet:
+-        print(shlex.join(result.run_argv))
++        print(shlex.join(result.run_argv).replace(" -", " \\\n  -"))
+     if result.drifted:
+         logger.warning(
+             'Server "%s" is running with settings that differ from your '
+@@ -294,7 +294,7 @@ def run(
+             )
+
+             if not parsed.quiet:
+-                print(shlex.join(docker_argv))
++                print(shlex.join(docker_argv).replace(" -", " \\\n  -"))
+
+             if parsed.dry_run:
+                 sys.exit(0)

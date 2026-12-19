@@ -55,6 +55,8 @@ def capture(command: Sequence[str], out_path: str) -> int:
     """
     pid, master = pty.fork()
     if pid == 0:
+        # Size the slave before exec, so the command never reads a 0x0 window.
+        set_window_size(sys.stdin.fileno())
         try:
             os.execvp(command[0], list(command))
         except OSError as error:

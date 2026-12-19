@@ -16,7 +16,11 @@ a step says otherwise. `capture.py` is `docs/superpowers/plans/repro/capture.py`
    `[agents.opencode.server.volumes]` mounting your projects' parent directory at its
    own path, written as `pwd -P` prints it and ending in `:rw`.
 
-2. Capture a run that creates the server, then one that reuses it. In each, wait for
+2. Use a terminal at least 120 columns wide. Run paddock from a directory under the
+   parent directory you mounted in step 1: with `uv run paddock`, that is this
+   checkout, so the checkout must sit under that parent. Otherwise the run stops with
+   `Server "opencode" does not have <path> mounted read-write at the same path`.
+   Capture a run that creates the server, then one that reuses it. In each, wait for
    OpenCode to draw its interface, then quit it.
 
    ```bash
@@ -30,40 +34,15 @@ a step says otherwise. `capture.py` is `docs/superpowers/plans/repro/capture.py`
    server's `docker run` command.
 
 3. Repeat both captures with paddock printing each `docker run` command one option per
-   line. Save this patch as `one-option-per-line.patch`:
-
-   ```diff
-   diff --git a/src/paddock/__main__.py b/src/paddock/__main__.py
-   --- a/src/paddock/__main__.py
-   +++ b/src/paddock/__main__.py
-   @@ -147,7 +147,7 @@ def _start_server(
-        )
-
-        if result.run_argv is not None and not quiet:
-   -        print(shlex.join(result.run_argv))
-   +        print(shlex.join(result.run_argv).replace(" -", " \\\n  -"))
-        if result.drifted:
-            logger.warning(
-                'Server "%s" is running with settings that differ from your '
-   @@ -294,7 +294,7 @@ def run(
-                )
-
-                if not parsed.quiet:
-   -                print(shlex.join(docker_argv))
-   +                print(shlex.join(docker_argv).replace(" -", " \\\n  -"))
-
-                if parsed.dry_run:
-                    sys.exit(0)
-   ```
-
-   Then apply it, capture, and revert it:
+   line, through `docs/superpowers/plans/repro/one-option-per-line.patch`. Apply it,
+   capture, and revert it:
 
    ```bash
-   git apply one-option-per-line.patch
+   git apply docs/superpowers/plans/repro/one-option-per-line.patch
    docker rm -f paddock-server-opencode
    python3 -I docs/superpowers/plans/repro/capture.py --out create-split.bin -- uv run paddock --agent=opencode
    python3 -I docs/superpowers/plans/repro/capture.py --out reuse-split.bin -- uv run paddock --agent=opencode
-   git apply -R one-option-per-line.patch
+   git apply -R docs/superpowers/plans/repro/one-option-per-line.patch
    ```
 
 4. List the cursor movements in each capture.
@@ -88,6 +67,8 @@ a step says otherwise. `capture.py` is `docs/superpowers/plans/repro/capture.py`
    variable isn't `OPENCODE_PASSWORD` or the user isn't `opencode`, read the right
    names from `docker inspect paddock-server-opencode`.
 
-6. Paste all of the output back into the session: the `--dump` listings, what you saw
-   on screen for each run (where the banner landed), the API description and both
-   `--help` outputs.
+6. Paste all of the output back into the session, and attach `create.bin`, `reuse.bin`,
+   `create-split.bin` and `reuse-split.bin` themselves: the next decision needs where
+   the banner starts relative to the row the `docker run` line began. Include the
+   `--dump` listings, what you saw on screen for each run (where the banner landed),
+   the API description and both `--help` outputs.
