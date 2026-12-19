@@ -87,7 +87,7 @@ def test_run_args_add_nothing_when_the_user_chose_a_session(
 def test_resume_args_name_the_session_once_its_transcript_exists(
     tmp_path: Path,
 ) -> None:
-    """With a transcript for the session under the isolated $HOME, get_resume_args returns ["--resume", uuid]."""
+    """A saved transcript for the session makes get_resume_args name it."""
     agent = ClaudeAgent()
     session_id = agent.get_run_args([])[1]
     _write_transcript(tmp_path, session_id)
@@ -99,7 +99,7 @@ def test_resume_args_name_the_session_once_its_transcript_exists(
 
 
 def test_resume_args_are_none_without_a_transcript(tmp_path: Path) -> None:
-    """After get_run_args([]), with no transcript saved, get_resume_args returns None."""
+    """With no transcript saved, get_resume_args returns None."""
     agent = ClaudeAgent()
     agent.get_run_args([])
 
@@ -109,7 +109,7 @@ def test_resume_args_are_none_without_a_transcript(tmp_path: Path) -> None:
 def test_resume_args_are_none_when_the_user_chose_a_session(
     tmp_path: Path,
 ) -> None:
-    """After get_run_args(["--resume", "x"]), with a transcript for another UUID present, get_resume_args returns None."""
+    """A user-chosen session means no hint, whatever other transcripts exist."""
     agent = ClaudeAgent()
     agent.get_run_args(["--resume", "x"])
     _write_transcript(tmp_path, str(uuid.uuid4()))
