@@ -1,14 +1,75 @@
+import uuid
+from collections.abc import Sequence
 from pathlib import Path
 
-from paddock.agents import BaseAgent
+from paddock.agents import BaseAgent, FinishedRun
 from paddock.config.filters import VolumeSpec
+
+# Claude Code's flags that choose which session a run uses, from its CLI
+# reference (``claude --help``). A user argument naming one means paddock must
+# add no ``--session-id`` of its own.
+_SESSION_FLAGS = frozenset(
+    {
+        "--continue",
+        "--from-pr",
+        "--resume",
+        "--session-id",
+        "--teleport",
+        "-c",
+        "-r",
+    }
+)
 
 
 class ClaudeAgent(BaseAgent):
     AGENT_KEY = "claude"
 
+    # The ID given to this run, or None when the user chose a session or
+    # get_run_args has not run.
+    _session_id: str | None = None
+
     def get_command(self) -> list[str]:
         return ["claude"]
+
+    def get_run_args(self, agent_args: Sequence[str]) -> list[str]:
+        """Give the run a fresh ``--session-id``, so its hint can name it.
+
+        Args:
+            agent_args: The configured ``extra_args`` and the user's own
+                arguments.
+
+        Returns:
+            ``["--session-id", <uuid4>]``, or ``[]`` when an argument already
+            chooses a session; the ID is then not stored, so no hint follows.
+        """
+        self._session_id = None
+        for arg in agent_args:
+            if arg.partition("=")[0] in _SESSION_FLAGS:
+                return []
+        self._session_id = str(uuid.uuid4())
+        return ["--session-id", self._session_id]
+
+    def get_resume_args(self, run: FinishedRun) -> list[str] | None:
+        """Name the session once Claude Code has saved its transcript.
+
+        Claude Code saves no transcript for a run quit before its first
+        message, so there is nothing to resume. The transcript is found by
+        its ID under every project directory, rather than by deriving
+        Claude Code's name for the workdir.
+
+        Args:
+            run: The finished run.
+
+        Returns:
+            ``["--resume", <session ID>]``, or ``None`` with no stored ID or
+            no transcript.
+        """
+        if self._session_id is None:
+            return None
+        projects = Path.home() / ".claude" / "projects"
+        if not any(projects.glob(f"*/{self._session_id}.jsonl")):
+            return None
+        return ["--resume", self._session_id]
 
     def get_volumes(self) -> dict[str, VolumeSpec]:
         """Mount Claude Code's config directory and global config file.

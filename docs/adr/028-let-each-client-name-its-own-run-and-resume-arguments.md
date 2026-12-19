@@ -87,7 +87,7 @@ Claude Code gets a generated `--session-id` on every run, so its hint names the 
 the run used rather than the latest one in the workdir. It skips that when the user's
 own arguments already choose a session (`--resume`, `-r`, `--continue`, `-c`,
 `--session-id`, `--from-pr`, `--teleport`, in either `--flag value` or `--flag=value`
-form), since a second session flag would conflict; in that case paddock adds no
+form), since a second session flag would conflict; in that case the client adds no
 `--session-id` and prints no hint. It also prints no hint when no transcript exists under
 the generated ID.
 
@@ -101,7 +101,8 @@ the generated ID.
 - The user's arguments after `--` are left out of the hint, since they may hold a one-off
   prompt.
 - Every Claude Code run's printed `docker run` command carries a fresh `--session-id`,
-  so two runs' printed commands always differ.
+  unless the user's own arguments choose a session, so two such runs' printed commands
+  always differ.
 - `ParsedArgs` gains `paddock_args`, the user's arguments before the first `--` or the
   first positional argument, `--build-args-*` entries included, so the hint can repeat
   them.

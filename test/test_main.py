@@ -1,6 +1,7 @@
 import logging
 import shlex
 import subprocess
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from unittest.mock import DEFAULT, Mock
@@ -17,6 +18,17 @@ from paddock.config.filters import VolumeSpec
 from paddock.config.project_dir import ProjectDirManager
 from paddock.docker.server import LaunchResult, ServerLauncher
 from paddock.docker.version import DockerVersion
+
+_SESSION_ID = "11111111-2222-4333-8444-555555555555"
+_SESSION_FLAGS = f"--session-id {_SESSION_ID}"
+
+
+@pytest.fixture
+def fixed_session_id(mocker: MockerFixture) -> None:
+    """Make Claude Code's generated session ID the fixed ``_SESSION_ID``."""
+    mocker.patch(
+        "paddock.agents.claude.uuid.uuid4", return_value=uuid.UUID(_SESSION_ID)
+    )
 
 
 def _write_user_config(home: Path, contents: str) -> None:
@@ -92,10 +104,19 @@ def test_dry_run_prints_a_re_runnable_command(
 @pytest.mark.parametrize(
     ("argv", "expected_tail"),
     [
-        (["--", "fix this bug"], "ubuntu:22.04 claude 'fix this bug'"),
+        (
+            ["--", "fix this bug"],
+            f"ubuntu:22.04 claude {_SESSION_FLAGS} 'fix this bug'",
+        ),
         (["--", "--resume"], "ubuntu:22.04 claude --resume"),
-        (["--", "claude"], "ubuntu:22.04 claude claude"),
-        (["--", "/bin/bash"], "ubuntu:22.04 claude /bin/bash"),
+        (
+            ["--", "claude"],
+            f"ubuntu:22.04 claude {_SESSION_FLAGS} claude",
+        ),
+        (
+            ["--", "/bin/bash"],
+            f"ubuntu:22.04 claude {_SESSION_FLAGS} /bin/bash",
+        ),
         (["/bin/bash"], "ubuntu:22.04 /bin/bash"),
         (["fix this bug"], "ubuntu:22.04 'fix this bug'"),
     ],
@@ -103,6 +124,7 @@ def test_dry_run_prints_a_re_runnable_command(
 def test_container_command(
     argv: list[str],
     expected_tail: str,
+    fixed_session_id: None,
     capsys: pytest.CaptureFixture[str],
     minimal_config: Path,
     mocker: MockerFixture,
@@ -560,6 +582,7 @@ def _dry_run_argv(
 
 
 def test_dry_run_applies_extra_args_from_config(
+    fixed_session_id: None,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
     mocker: MockerFixture,
@@ -577,8 +600,10 @@ def test_dry_run_applies_extra_args_from_config(
     )
     monkeypatch.chdir(tmp_path)
     argv = _dry_run_argv(capsys, mocker, ["--", "fix it"])
-    assert argv[-4:] == [
+    assert argv[-6:] == [
         "claude",
+        "--session-id",
+        _SESSION_ID,
         "--append-system-prompt",
         "be brief; no $HOME",
         "fix it",
@@ -626,6 +651,7 @@ def test_cli_agent_switch_uses_that_agents_extra_args(
 
 
 def test_no_agents_table_leaves_the_command_alone(
+    fixed_session_id: None,
     capsys: pytest.CaptureFixture[str],
     minimal_config: Path,
     mocker: MockerFixture,
@@ -634,10 +660,11 @@ def test_no_agents_table_leaves_the_command_alone(
     """Without an agents table the agent's command is unchanged."""
     monkeypatch.chdir(minimal_config)
     argv = _dry_run_argv(capsys, mocker, [])
-    assert argv[-2:] == ["ubuntu:22.04", "claude"]
+    assert argv[-4:] == ["ubuntu:22.04", "claude", "--session-id", _SESSION_ID]
 
 
 def test_unknown_agent_settings_warn_and_run(
+    fixed_session_id: None,
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
     tmp_path: Path,
@@ -658,7 +685,7 @@ def test_unknown_agent_settings_warn_and_run(
     monkeypatch.chdir(tmp_path)
     with caplog.at_level(logging.WARNING, logger="paddock"):
         argv = _dry_run_argv(capsys, mocker, [])
-    assert argv[-2:] == ["ubuntu:22.04", "claude"]
+    assert argv[-4:] == ["ubuntu:22.04", "claude", "--session-id", _SESSION_ID]
     warnings = [
         record.getMessage()
         for record in caplog.records
@@ -729,6 +756,7 @@ def test_cli_server_override_is_checked(
 
 
 def test_server_false_runs_without_one(
+    fixed_session_id: None,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
     mocker: MockerFixture,
@@ -741,7 +769,7 @@ def test_server_false_runs_without_one(
     )
     monkeypatch.chdir(tmp_path)
     argv = _dry_run_argv(capsys, mocker, [])
-    assert argv[-2:] == ["ubuntu:22.04", "claude"]
+    assert argv[-4:] == ["ubuntu:22.04", "claude", "--session-id", _SESSION_ID]
 
 
 class _Client(BaseAgent):

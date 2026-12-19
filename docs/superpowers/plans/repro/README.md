@@ -72,3 +72,56 @@ a step says otherwise. `capture.py` is `docs/superpowers/plans/repro/capture.py`
    the banner starts relative to the row the `docker run` line began. Include the
    `--dump` listings, what you saw on screen for each run (where the banner landed),
    the API description and both `--help` outputs.
+
+# Checking Claude Code's session ID and resume hint (issue #124)
+
+Run these steps on your own Mac or Linux host, in a paddock checkout with Docker
+running. Claude Code's image can't be built in a cloud session, whose `RUN` steps get
+no network, so this check is yours to run.
+
+1. Build the bundled image, then point your user config at it.
+
+   ```bash
+   docker build --build-arg AGENT=claude -t paddock-claude:latest -f images/claude.Dockerfile images
+   ```
+
+   In `~/.config/paddock/config.toml`, set the top-level `image` to
+   `paddock-claude:latest` and `agent = "claude"`.
+
+2. Quit before any message. Start Claude Code, then type `/exit` at once.
+
+   ```bash
+   uv run paddock
+   ```
+
+   Expected: no `Resume with:` hint, because no transcript was saved.
+
+3. Send one message, then quit. Start Claude Code, send a short message, wait for the
+   reply, then type `/exit`.
+
+   ```bash
+   uv run paddock
+   ```
+
+   Expected: the last lines are `Resume with:` and a `paddock -- --resume <uuid>`
+   command. Run that command, and check Claude Code shows the earlier conversation.
+
+4. Run two subcommands. Each must run and print no hint, and Claude Code must not
+   reject `--session-id` ahead of the subcommand.
+
+   ```bash
+   uv run paddock -- --version
+   uv run paddock -- mcp list
+   ```
+
+   If either fails on `--session-id`, stop and tell the maintainer: `get_run_args`
+   then needs to skip known subcommands too.
+
+5. Repeat step 3 on a Linux host as well as on macOS. On Linux, check the host user
+   can read the transcript, since a directory that root creates inside the container
+   with mode 0700 would be unreadable to you and hide every hint.
+
+   ```bash
+   ls -ld ~/.claude/projects/*/
+   ls -l ~/.claude/projects/*/*.jsonl | head
+   ```
