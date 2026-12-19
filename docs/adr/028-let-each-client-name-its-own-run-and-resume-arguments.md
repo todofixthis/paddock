@@ -1,9 +1,9 @@
 ---
 status: Accepted
 date: 2026-12-19
-scope: [src/paddock/agents/, src/paddock/__main__.py]
+scope: [src/paddock/agents/, src/paddock/__main__.py, src/paddock/cli.py, src/paddock/docker/builder.py, src/paddock/run_output.py]
 summary: Each client names its own run arguments and resume arguments through two optional BaseAgent hooks, get_run_args() and get_resume_args(), and paddock prints the resume hint from them, rather than paddock knowing any agent's session store or flags; Claude Code is given a generated --session-id on every run whose own arguments choose no session.
-revisit-when: A client cannot name its session without paddock's help beyond the run's connection, workdir and start time; an agent prints a resume command paddock can reuse unchanged; a client needs its run arguments placed somewhere other than before extra_args.
+revisit-when: A client needs a fact only paddock holds, beyond what FinishedRun carries; an agent prints a resume command paddock can reuse unchanged; a client needs its run arguments placed somewhere other than before extra_args.
 ---
 
 # 028: Let Each Client Name Its Own Run and Resume Arguments
@@ -40,16 +40,24 @@ runs the host's copy of the agent, if any, against a different session store.
 `BaseAgent.get_run_args(agent_args)` adds arguments to the client's command on every run
 without a replacement command, dry runs included, placed after the server arguments and
 before `extra_args`. `BaseAgent.get_resume_args(run)` runs after a real run's client
-exits and returns the client's resume arguments, or `None`. It receives a `FinishedRun`
-carrying the agent arguments, the server connection, the start time and the workdir.
-Paddock prints `Resume with:` and then `paddock`, the user's arguments before the first
-`--`, `--` and the resume arguments.
+exits and returns the client's resume arguments; `None` or an empty list means no hint.
+It receives a `FinishedRun` carrying the agent arguments, the server connection, the
+start time and the workdir. Paddock prints `Resume with:` and then `paddock`, the user's
+arguments before the first `--` or the first positional argument, `--` and the resume
+arguments.
+
+One client instance serves the whole run, so it sees `prepare_run` (when paired),
+`get_run_args` and `get_resume_args` in turn. A client keeps what it chose in an earlier
+hook on `self`, such as a run directory, a host ID or a generated session ID, and reads
+it back in a later one.
 
 **Pros:** Each agent's session knowledge stays in its own class. A third-party client
 gets a hint by overriding one method.
 **Cons:** A client with no session to name still inherits both hooks.
 **Risks:** A third party's `get_resume_args` raises. Paddock catches any exception
-from it, logs a warning and prints no hint.
+from it, logs a warning (silenced by `--quiet`, like every other log line) and prints no
+hint. The hook runs synchronously before paddock exits, so a hook that looks the session
+up over the network needs a timeout, or a dead server holds paddock open.
 
 ### Option 3: Paddock knows each agent's session store
 
@@ -79,8 +87,9 @@ Claude Code gets a generated `--session-id` on every run, so its hint names the 
 the run used rather than the latest one in the workdir. It skips that when the user's
 own arguments already choose a session (`--resume`, `-r`, `--continue`, `-c`,
 `--session-id`, `--from-pr`, `--teleport`, in either `--flag value` or `--flag=value`
-form), since a second session flag would conflict. It prints no hint when no transcript
-exists under that ID.
+form), since a second session flag would conflict; in that case paddock adds no
+`--session-id` and prints no hint. It also prints no hint when no transcript exists under
+the generated ID.
 
 ## Consequences
 
@@ -93,12 +102,21 @@ exists under that ID.
   prompt.
 - Every Claude Code run's printed `docker run` command carries a fresh `--session-id`,
   so two runs' printed commands always differ.
-- `ParsedArgs` gains `paddock_args`, the user's arguments before the first `--`,
-  `--build-args-*` entries included, so the hint can repeat them.
+- `ParsedArgs` gains `paddock_args`, the user's arguments before the first `--` or the
+  first positional argument, `--build-args-*` entries included, so the hint can repeat
+  them.
+- Resuming may need host-side state the original run had, which `FinishedRun` does not
+  carry forward to the next run. Omnigent tags conversations with the host that ran them,
+  and under [ADR 027][] a later run may take a different run directory, so a resumed
+  conversation could land on a different host. `prepare_run` does not see the agent
+  arguments, so it cannot pick the original run's directory. The Omnigent branch (#125
+  part 1) must settle this, possibly by passing the agent arguments to `prepare_run`;
+  this ADR neither sanctions nor forbids that.
 - [`BaseAgent`][] gains `get_run_args` and `get_resume_args`, and the agents package
   gains `FinishedRun`.
 
 [#124]: https://github.com/todofixthis/paddock/issues/124
 [ADR 007]: 007-split-agent-args-from-replacement-command.md
+[ADR 027]: 027-give-omnigent-s-clients-one-shared-account-that-paddock-creates.md
 [`BaseAgent`]: ../../src/paddock/agents/__init__.py
 [`__main__.py`]: ../../src/paddock/__main__.py

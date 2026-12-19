@@ -238,7 +238,7 @@ def _resume_args(agent: BaseAgent, finished: FinishedRun) -> list[str] | None:
         finished: What the client may need to know of its run.
 
     Returns:
-        The client's resume arguments, or ``None`` for no hint.
+        The client's resume arguments; ``None`` or an empty list for no hint.
     """
     try:
         return agent.get_resume_args(finished)
@@ -246,7 +246,7 @@ def _resume_args(agent: BaseAgent, finished: FinishedRun) -> list[str] | None:
     # hint. ruff reads its suppression only from the line it reports.
     except Exception as e:  # noqa: BLE001
         logger.warning(
-            'Agent "%s" could not name the session to resume: %s', agent.AGENT_KEY, e
+            'Agent "%s" could not name the session to resume: %r', agent.AGENT_KEY, e
         )
         return None
 
@@ -353,7 +353,8 @@ def run(
                 )
         # After the block, so any warning about leaving ``.paddock`` in place
         # comes first and the hint is the last thing paddock prints.
-        if resume_args is not None:
+        # An empty list names no session, as ``None`` does.
+        if resume_args:
             RunOutput.resume_hint(parsed.paddock_args, resume_args)
         sys.exit(exit_code)
     except PaddockEnvironmentError as e:

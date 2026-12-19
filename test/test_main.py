@@ -1509,3 +1509,34 @@ def test_printed_command_is_the_one_executed(
     run_args.assert_called_once()
     printed = capsys.readouterr().out.replace(" \\\n", " ")
     assert shlex.split(printed) == plain.docker.call_args.args[0]
+
+
+def test_empty_resume_args_print_no_hint(
+    caplog: pytest.LogCaptureFixture,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hook returning an empty list names no session, so no hint follows the end marker."""
+    resume = Mock(return_value=[])
+    plain = _plain_run(mocker, tmp_path, monkeypatch, resume=resume)
+    with caplog.at_level(logging.INFO, logger="paddock"):
+        assert plain.run() == 0
+    resume.assert_called_once()
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages[-1] == "⏹️ paddock: plain exited with code 0"
+
+
+def test_raising_resume_hook_with_no_message_still_says_why(
+    caplog: pytest.LogCaptureFixture,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An exception with an empty message still names its type in the warning."""
+    resume = Mock(side_effect=TimeoutError())
+    plain = _plain_run(mocker, tmp_path, monkeypatch, resume=resume)
+    with caplog.at_level(logging.INFO, logger="paddock"):
+        assert plain.run() == 0
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("TimeoutError" in w for w in warnings)

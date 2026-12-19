@@ -143,6 +143,9 @@ class BaseAgent(ABC):
             agent_args: The configured ``extra_args``, then the user's
                 arguments after ``--``, so the client can leave out an
                 argument the user already chose.
+
+        Returns:
+            The arguments to add; none by default.
         """
         return []
 
@@ -155,9 +158,14 @@ class BaseAgent(ABC):
         ``paddock``, the user's own arguments and ``--``, as the last thing
         it prints. Return ``None`` rather than raise when no session can be
         named: paddock logs an exception as a warning and prints no hint.
+        Paddock waits for this hook before it exits, so give any network
+        lookup a timeout.
 
         Args:
             run: The finished run's arguments, connection, start time and
                 workdir.
+
+        Returns:
+            The resume arguments; ``None`` or an empty list for no hint.
         """
         return None
