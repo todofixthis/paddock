@@ -40,13 +40,12 @@
     },
     {
       "customType": "regex",
-      "description": "Update the Omnigent server's default image tag, whose v prefix stays in the file: the tag list is read without it, so the version compares with the omnigent PyPI pin it is grouped with (ADR 027)",
-      "extractVersionTemplate": "^v(?<version>.+)$",
+      "description": "Update each server's default image tag as the release its client image installs, named by the annotation above it, so both pins take that release's version and wait; a leading v stays in the tag (ADR 028)",
       "managerFilePatterns": [
-        "/^src/paddock/agents/omnigent/__init__\\.py$/"
+        "/^src/paddock/agents/.+\\.py$/"
       ],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s+DEFAULT_IMAGE = \"[^\":]+:v(?<currentValue>[^\"]+)\""
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s+DEFAULT_IMAGE = \"[^\":]+:v?(?<currentValue>[^\"]+)\""
       ]
     },
     {
@@ -177,10 +176,9 @@
       "minimumReleaseAge": "3 days"
     },
     {
-      "description": "Bump the Omnigent client's PyPI pin and the server's image tag in one pull request: a client and server at different releases are untested together (ADR 027). Both wait three days, so neither is bumped without the other",
+      "description": "Bump the Omnigent client's PyPI pin and the server's image tag in one pull request: a client and server at different releases are untested together (ADR 027). Renovate reads the image tag as the same PyPI release, so both take its version and three-day wait (ADR 028)",
       "groupName": "omnigent",
       "matchPackageNames": [
-        "ghcr.io/omnigent-ai/omnigent-server",
         "omnigent"
       ],
       "minimumReleaseAge": "3 days"
