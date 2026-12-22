@@ -244,7 +244,7 @@ installs Python (via the deadsnakes PPA), Node.js and its agent.
      - ``none``
      - ``claude``, or ``none`` for the image without an agent
    * - ``CLAUDE_CODE_VERSION``
-     - ``2.1.345``
+     - ``2.1.352``
      - Claude Code version, for ``AGENT=claude``
    * - ``NODE_VERSION``
      - ``26``
