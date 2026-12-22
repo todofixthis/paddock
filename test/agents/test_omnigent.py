@@ -22,11 +22,10 @@ from paddock.config.loader import ConfigLoader
 
 from .conftest import ADMIN_PASSWORD, ADMIN_USERNAME
 from .omnigent_fake import EXPIRES_IN, OmnigentFake
+from .renovate_config import REPOSITORY, renovate_matches
 
 # The URL a client in a container is given for the server.
 CONTAINER_URL = "http://paddock-server-omnigent:8000"
-
-REPOSITORY = Path(__file__).resolve().parents[2]
 
 
 def _connection(host_url: str, secret: str = ADMIN_PASSWORD) -> ServerConnection:
@@ -358,50 +357,17 @@ def _dockerfile_pin() -> str:
     return str(version)
 
 
-def _renovate_matches(path: str) -> dict[str, list[str]]:
-    """Each dependency a custom manager extracts from a file, with its versions.
-
-    Applies every match string of every manager whose file pattern names
-    the path, as Renovate does. Renovate's regexes are JavaScript's, whose
-    named groups Python spells ``(?P<name>…)``.
-    """
-    config = json.loads((REPOSITORY / "renovate.json").read_text())
-    content = (REPOSITORY / path).read_text()
-    found: dict[str, list[str]] = {}
-    for manager in config["customManagers"]:
-        patterns = [pattern.strip("/") for pattern in manager["managerFilePatterns"]]
-        if not any(re.search(pattern, path) for pattern in patterns):
-            continue
-        for match_string in manager["matchStrings"]:
-            for match in re.finditer(match_string.replace("(?<", "(?P<"), content):
-                groups = match.groupdict()
-                name = groups.get("depName") or manager["depNameTemplate"]
-                found.setdefault(name, []).append(groups["currentValue"])
-    return found
-
-
 def test_the_server_image_is_the_release_the_client_image_installs() -> None:
     """A bump to one pin without the other fails here, not for a user."""
     assert OmnigentServer.DEFAULT_IMAGE is not None
     assert OmnigentServer.DEFAULT_IMAGE.rpartition(":v")[2] == _dockerfile_pin()
 
 
-def test_renovate_reads_the_server_images_tag_as_the_pypi_release() -> None:
-    """The manager for ``DEFAULT_IMAGE`` finds its version, less the tag's ``v``.
-
-    It reports the tag as the omnigent PyPI package, so Renovate bumps it
-    with the client's pin to one version after one wait (ADR 028).
-    """
-    assert _renovate_matches("src/paddock/agents/omnigent/__init__.py") == {
-        "omnigent": [_dockerfile_pin()]
-    }
-
-
 def test_renovate_reads_the_client_images_pins() -> None:
     """Every pin in the client's Dockerfile carries an annotation Renovate reads."""
     dockerfile = (REPOSITORY / "images" / "omnigent-claude.Dockerfile").read_text()
     pins = re.findall(r"^ARG ([A-Z_]+_VERSION)=", dockerfile, re.MULTILINE)
-    matches = _renovate_matches("images/omnigent-claude.Dockerfile")
+    matches = renovate_matches("images/omnigent-claude.Dockerfile")
     assert matches["omnigent"] == [_dockerfile_pin()]
     # ``UBUNTU_VERSION`` has no annotation: Renovate's own Dockerfile manager
     # reads the ``FROM`` line.
@@ -410,7 +376,7 @@ def test_renovate_reads_the_client_images_pins() -> None:
 
 def test_renovate_reads_the_readmes_copy_of_the_omnigent_pin() -> None:
     """The README's ``OMNIGENT_VERSION`` row is bumped with the Dockerfile's pin."""
-    assert _renovate_matches("README.rst")["omnigent"] == [_dockerfile_pin()]
+    assert renovate_matches("README.rst")["omnigent"] == [_dockerfile_pin()]
 
 
 def test_renovate_bumps_the_client_and_server_pins_in_one_pull_request() -> None:
