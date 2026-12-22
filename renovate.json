@@ -163,7 +163,6 @@
       "matchDepNames": ["python"]
     },
     {
-<<<<<<< before updating
       "description": "Track Claude Code's stable channel rather than latest, which moves almost daily",
       "followTag": "stable",
       "matchPackageNames": [
@@ -202,10 +201,7 @@
       ]
     },
     {
-      "description": "Never bump the GitHub provider's major: the todofixthis Terraform module owns that constraint, so a new major arrives through a module release (ADR 001 in todofixthis/terraform-github-repository; ADR 025 in todofixthis/cookiecutter-py).",
-=======
       "description": "Never bump the GitHub provider's major: the todofixthis Terraform module owns that constraint, so a new major arrives through a module release (ADR 008 in todofixthis/terraform-github-repository; ADR 025 in todofixthis/cookiecutter-py).",
->>>>>>> after updating
       "enabled": false,
       "matchPackageNames": ["integrations/github"],
       "matchUpdateTypes": ["major"]
