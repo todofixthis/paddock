@@ -164,7 +164,9 @@ class OmnigentServer(BaseServer):
     SERVER_KEY = "omnigent"
     PROTOCOL = OMNIGENT_PROTOCOL
     CONTAINER_PORT = 8000
-    # renovate: datasource=docker depName=ghcr.io/omnigent-ai/omnigent-server
+    # Renovate bumps this tag as the omnigent PyPI release, with the client's
+    # pin, so both take one version and one wait (ADR 028).
+    # renovate: datasource=pypi depName=omnigent
     DEFAULT_IMAGE = "ghcr.io/omnigent-ai/omnigent-server:v0.25.0"
 
     # Seconds one readiness probe may take before it counts as not ready.

@@ -386,10 +386,14 @@ def test_the_server_image_is_the_release_the_client_image_installs() -> None:
     assert OmnigentServer.DEFAULT_IMAGE.rpartition(":v")[2] == _dockerfile_pin()
 
 
-def test_renovate_reads_the_server_images_tag() -> None:
-    """The manager for ``DEFAULT_IMAGE`` finds its version, less the tag's ``v``."""
+def test_renovate_reads_the_server_images_tag_as_the_pypi_release() -> None:
+    """The manager for ``DEFAULT_IMAGE`` finds its version, less the tag's ``v``.
+
+    It reports the tag as the omnigent PyPI package, so Renovate bumps it
+    with the client's pin to one version after one wait (ADR 028).
+    """
     assert _renovate_matches("src/paddock/agents/omnigent/__init__.py") == {
-        "ghcr.io/omnigent-ai/omnigent-server": [_dockerfile_pin()]
+        "omnigent": [_dockerfile_pin()]
     }
 
 
@@ -410,12 +414,10 @@ def test_renovate_reads_the_readmes_copy_of_the_omnigent_pin() -> None:
 
 
 def test_renovate_bumps_the_client_and_server_pins_in_one_pull_request() -> None:
-    """One package rule groups the PyPI release with the server's image."""
+    """One package rule groups every file's copy of the PyPI release."""
     config = json.loads((REPOSITORY / "renovate.json").read_text())
     groups = [rule for rule in config["packageRules"] if "groupName" in rule]
-    assert [sorted(rule["matchPackageNames"]) for rule in groups] == [
-        ["ghcr.io/omnigent-ai/omnigent-server", "omnigent"]
-    ]
+    assert [sorted(rule["matchPackageNames"]) for rule in groups] == [["omnigent"]]
 
 
 def test_prepare_run_reports_a_state_directory_it_cannot_use(
