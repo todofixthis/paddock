@@ -17,14 +17,17 @@ paddock prints the command before running it (unless ``--quiet``). Abridged:
 
 ``<command>`` is the agent's command (``claude`` for the ``claude`` agent, ``/bin/bash``
 for ``false``, ``opencode --server <url>`` for ``opencode``, ``omnigent claude --server
-<url>`` for ``omnigent-claude``). A run with a server also
-passes ``-e`` flags and a ``--network`` for the server's network. Most ``claude`` and
+<url>`` for ``omnigent-claude``). A run with a server also passes ``-e`` flags and a
+``--network`` for the server's network.
+
+Most ``claude`` and
 ``opencode`` runs also get a new session ID, as ``--session-id <ID>`` or ``-s <ID>``; see
 :ref:`Resuming a session <usage/agents/claude:Resuming a session>` for ``claude`` and
-:ref:`the same section <usage/agents/opencode:Resuming a session>` for ``opencode``. A
-command before
-``--`` replaces it (``paddock /bin/bash``); with none, arguments after ``--`` extend it
-(``paddock -- --continue`` runs ``claude --continue``). paddock never passes
+:ref:`the same section <usage/agents/opencode:Resuming a session>` for ``opencode``.
+
+A command before ``--`` replaces ``<command>`` (``paddock /bin/bash``); with none,
+arguments after ``--`` extend it (``paddock -- --continue`` runs ``claude --continue``).
+paddock never passes
 ``--entrypoint``, so the image's own ``ENTRYPOINT``, if it has one, receives
 ``<command>`` as its arguments.
 

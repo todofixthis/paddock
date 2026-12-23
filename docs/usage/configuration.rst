@@ -481,15 +481,17 @@ The hint repeats the paddock flags you typed and leaves out everything you passe
 ``--``, which may have been a one-off prompt. It doesn't show the directory you ran
 paddock in or any ``PADDOCK_*`` variables, so run it from the same directory with the
 same variables set. If you switched sessions during the run, the hint still names the
-one paddock started.
+one paddock started, or doesn't print if you sent no message in that one.
 
-Not every run gets a hint. A run with a command in place of the agent's never does, and
-neither does one with ``false`` or ``omnigent-claude``. For the other cases, see the
-pages for :ref:`claude <usage/agents/claude:Resuming a session>` and :ref:`opencode
+A run never gets a hint if it is a dry run, uses ``--quiet``, has a command in place of
+the agent's, or uses the ``false`` or ``omnigent-claude`` agent. For the other cases, see
+the pages for :ref:`claude <usage/agents/claude:Resuming a session>` and :ref:`opencode
 <usage/agents/opencode:Resuming a session>`.
 
-The markers and the hint go to stderr, and the printed ``docker run`` commands go to
-stdout. ``--quiet`` silences all of them.
+The markers and the hint go to stderr with the rest of paddock's log. The printed
+``docker run`` commands go to stdout, as the container's output does. No flag hides only
+the markers: ``--quiet`` hides the printed commands as well. ``2>/dev/null`` keeps the
+commands, but hides everything else on stderr, errors included.
 
 Directives
 ----------

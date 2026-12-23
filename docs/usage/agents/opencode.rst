@@ -260,7 +260,15 @@ included. When you quit, paddock prints the command that resumes that session, e
 ``-- -s ses_<ID>``; see :ref:`Markers and the resume hint <usage/configuration:Markers
 and the resume hint>`.
 
-paddock prints no hint in these cases:
+OpenCode prints a resume command of its own first, ``opencode -s ses_<ID>``. Don't run it
+on your host. The host's OpenCode normally has no such session, and if you :ref:`share
+its data directory <usage/agents/opencode:Sharing OpenCode's data with the host>`, the
+command can open the database while paddock's server has it open. When paddock prints no
+hint, use the ID from OpenCode's command in ``paddock -- -s ses_<ID>``, with your usual
+paddock flags.
+
+Some runs :ref:`never get a hint <usage/configuration:Markers and the resume hint>`,
+whatever the agent. paddock also prints none in these cases:
 
 - **You quit before your first message.** OpenCode creates the session at the first
   message, so there is none to resume.
@@ -269,9 +277,9 @@ paddock prints no hint in these cases:
   ``session list``. Arguments in ``extra_args`` count too, so ``extra_args =
   ["--continue"]`` turns the hint off for every run. If a prompt starts with ``-``,
   write it as ``--prompt=<prompt>`` to keep the hint.
-- **You named the session yourself**, with ``-s`` or ``--continue``. The same rule covers
-  this case, and so a run started from paddock's own hint. To resume that session again,
-  use the same command.
+- **You started the run from paddock's own hint**, or chose the session yourself with
+  ``-s`` or ``--continue``. The rule above covers these arguments too. To resume again
+  after a run started from the hint, run the same command.
 - **The server doesn't confirm the session.** paddock asks it once the client exits, and
   prints no hint if the server has stopped or is slow to answer.
 
@@ -349,9 +357,8 @@ Arguments for every run go under ``[agents.opencode]``, and one-off arguments af
 http://paddock-server-opencode:4096 session list``. Pass a prompt with OpenCode's own
 flag: ``paddock -- --prompt "fix it"`` runs ``opencode --server
 http://paddock-server-opencode:4096 -s ses_<new ID> --prompt "fix it"``. OpenCode takes a
-bare argument as a directory.
-See :ref:`agents.\<name>.extra_args <usage-configuration-agentsnameextra_args>` for how
-sources combine.
+bare argument as a directory. See :ref:`agents.\<name>.extra_args
+<usage-configuration-agentsnameextra_args>` for how sources combine.
 
 The client cannot run without its server. Choosing the client and switching the server
 off, with ``agent = { client = "opencode", server = false }`` or

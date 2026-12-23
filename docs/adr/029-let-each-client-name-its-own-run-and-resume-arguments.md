@@ -63,9 +63,9 @@ from it, logs a warning (silenced by `--quiet`, like every other log line) and p
 hint. The hook runs synchronously before paddock exits, so a hook that looks the session
 up over the network needs a timeout, or a dead server holds paddock open. Claude Code's
 hook looks for the transcript on the host, as the host user, in a tree the container
-writes as root. A project directory the host user can't search, or a mount at
-`/root/.claude` other than the host's `~/.claude`, hides the transcript from the lookup,
-and the hint goes missing without a warning.
+writes as root. A project directory the host user can't search, or another directory
+mounted at `/root/.claude/projects`, hides the transcript from the lookup, and the hint
+goes missing without a warning.
 
 ### Option 3: Paddock knows each agent's session store
 
