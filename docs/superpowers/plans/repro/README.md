@@ -159,3 +159,73 @@ no network, so this check is yours to run.
    `Resume this session with:` to paddock's command, whether the resumed run showed the
    earlier conversation and printed no hint on exit, the results of both commands in
    step 4, and step 5's output for each host, naming which host each came from.
+
+# Checking OpenCode's session ID and resume hint (issue #124)
+
+Run these steps on your own Mac or Linux host, in a paddock checkout with Docker
+running. OpenCode's image can't be built in a cloud session, whose `RUN` steps get no
+network, so this check is yours to run.
+
+1. Rebuild the bundled image at its current pin, then remove the old server so the next
+   run starts one from the new image. Removing it ends any OpenCode session in progress;
+   saved sessions stay in the server's volumes.
+
+   ```bash
+   docker build --build-arg AGENT=opencode -t paddock-opencode:latest -f images/opencode.Dockerfile images
+   docker rm -f paddock-server-opencode
+   ```
+
+   Your user config needs the paired-run block from step 1 of the first section, with
+   the top-level `image` set to `paddock-opencode:latest` again if you changed it for
+   Claude Code. Leave `agents.opencode.extra_args` unset: any flag there other than
+   `--auto`, `--prompt` or `-p` stops paddock choosing a session. Sign in to OpenCode if
+   it asks.
+
+2. Quit before any message. Start OpenCode, wait for its interface, then quit it.
+
+   ```bash
+   uv run paddock --agent=opencode
+   ```
+
+   Expected: no `Resume with paddock, not the agent's own command:` hint, because
+   OpenCode creates the session only at the first message. The printed client command
+   still ends in `-s ses_<id>`.
+
+3. Send one message, then quit. Start OpenCode, send a short message, wait for the
+   reply, then quit it.
+
+   ```bash
+   uv run paddock --agent=opencode
+   ```
+
+   Expected: OpenCode's exit banner has a `Continue` line naming a session ID, then
+   paddock's last two lines are `Resume with paddock, not the agent's own command:` and
+   `paddock --agent=opencode -- -s ses_<id>`, with the same ID. The banner may still
+   draw over earlier output: this change doesn't fix that.
+
+   If the two IDs differ, OpenCode ignored paddock's `-s`. If paddock's hint is missing,
+   note the banner's ID. Either way, carry on and report it in step 6.
+
+4. Resume that session with paddock's command, run through `uv run`, using step 3's ID.
+
+   ```bash
+   uv run paddock --agent=opencode -- -s ses_<id>
+   ```
+
+   Expected: OpenCode shows the earlier conversation. Quit it: paddock prints no hint,
+   since your own `-s` already chose the session.
+
+5. Run a subcommand. It must list the models, with no hint and no `-s` in the printed
+   client command.
+
+   ```bash
+   uv run paddock --agent=opencode -- models
+   ```
+
+   If it fails with `Unrecognized flag: --session`, paddock added `-s` when it shouldn't
+   have. Report it in step 6.
+
+6. Paste back step 2's last lines, step 3's last lines from the banner to paddock's
+   command, whether step 4 showed the earlier conversation and printed no hint on exit,
+   and step 5's printed client command and last lines. Say which host you ran them on,
+   and the version `docker run --rm paddock-opencode:latest opencode --version` prints.

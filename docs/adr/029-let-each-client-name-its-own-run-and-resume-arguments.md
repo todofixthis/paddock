@@ -2,8 +2,8 @@
 status: Accepted
 date: 2026-12-19
 scope: [src/paddock/agents/, src/paddock/__main__.py, src/paddock/cli.py, src/paddock/docker/builder.py, src/paddock/run_output.py]
-summary: Each client names its own run arguments and resume arguments through two optional BaseAgent hooks, get_run_args() and get_resume_args(), and paddock prints the resume hint from them, rather than paddock knowing any agent's session store or flags, or having the agent print paddock's command in its own resume line; Claude Code is given a generated --session-id on every run whose own arguments choose no session.
-revisit-when: A client needs a fact only paddock holds, beyond what FinishedRun carries; an agent prints, or can be told to print, paddock's whole resume command, paddock's own arguments included; Claude Code stops honouring --session-id; Claude Code rejects --session-id ahead of a subcommand; Claude Code documents CLAUDE_CODE_RESUME_HINT_COMMAND; Claude Code stops saving a transcript as ~/.claude/projects/*/<id>.jsonl; a transcript Claude Code saves in the container is hidden from the host user; a client needs its run arguments placed somewhere other than before extra_args.
+summary: Each client names its own run arguments and resume arguments through two optional BaseAgent hooks, get_run_args() and get_resume_args(), and paddock prints the resume hint from them, rather than paddock knowing any agent's session store or flags, or having the agent print paddock's command in its own resume line; Claude Code is given a generated --session-id on every run whose own arguments choose no session, and OpenCode a generated -s ID only on a run whose every argument is on an allowlist of interface flags (--auto, --prompt, -p), since OpenCode rejects -s ahead of a subcommand.
+revisit-when: A client needs a fact only paddock holds, beyond what FinishedRun carries; an agent prints, or can be told to print, paddock's whole resume command, paddock's own arguments included; Claude Code stops honouring --session-id; Claude Code rejects --session-id ahead of a subcommand; OpenCode accepts -s ahead of a subcommand; Claude Code documents CLAUDE_CODE_RESUME_HINT_COMMAND; Claude Code stops saving a transcript as ~/.claude/projects/*/<id>.jsonl; a transcript Claude Code saves in the container is hidden from the host user; a client needs its run arguments placed somewhere other than before extra_args.
 ---
 
 # 029: Let Each Client Name Its Own Run and Resume Arguments
@@ -18,11 +18,13 @@ Where it has one, it may resume the session unsandboxed: paddock mounts the host
 same transcript. The user has to rebuild the paddock command by hand ([#124][]).
 
 Every agent finds its session differently. OpenCode keeps sessions on its server, which
-paddock started and holds the password for. Claude Code keeps a transcript per session
-under `~/.claude/projects/` and accepts a session ID chosen up front with
-`--session-id`. Omnigent keeps conversations on its server, tagged with the host that
-ran them. Claude Code needs an argument before the run starts. The others need to look
-something up after the run ends.
+paddock started and holds the password for. It accepts a session ID chosen up front with
+`-s`, and creates the session under that ID at the first message. Claude Code keeps a
+transcript per session under `~/.claude/projects/` and accepts a session ID chosen up
+front with `--session-id`. Omnigent keeps conversations on its server, tagged with the
+host that ran them. Claude Code and OpenCode take an argument before the run starts,
+then a lookup after it ends to check that the session was saved. Omnigent needs only the
+lookup.
 
 `.agents/rules/project.md` requires that adding a client takes only a new class, with no
 edit to the orchestrator. Clients are also loaded from entry points, so a third party's
@@ -119,6 +121,16 @@ form), since a second session flag would conflict; in that case the client adds 
 the generated ID. The ID also precedes a subcommand, as in `paddock -- mcp list`, which
 Claude Code 2.1.345 accepts.
 
+OpenCode gets a generated ID the same way, as `-s ses_<32 hex digits>`, but only when
+every argument, `extra_args` included, is on an allowlist: `--auto`, `--prompt=<value>`,
+or `-p` or `--prompt` followed by a value that doesn't start with `-`. Claude Code's
+approach of skipping known flags is unsafe here, because OpenCode rejects `-s` ahead of a
+subcommand: `opencode --server <url> -s <id> models` exits 1 on 2.5.1 and 2.6.4. A
+subcommand that a later OpenCode adds would fail under a skip list, but only loses its
+hint under the allowlist. After the run, the client asks the server for that session,
+waiting at most two seconds. It prints no hint when the server doesn't have the session,
+as after a run quit before its first message, or gives no usable answer.
+
 ## Consequences
 
 - `run()` in [`__main__.py`][] calls `get_resume_args` only after a real run without a
@@ -131,8 +143,9 @@ Claude Code 2.1.345 accepts.
 - The user's arguments after `--` are left out of the hint, since they may hold a one-off
   prompt.
 - Every Claude Code run's printed `docker run` command carries a fresh `--session-id`,
-  unless the user's own arguments choose a session, so two such runs' printed commands
-  always differ.
+  unless the user's own arguments choose a session, and an OpenCode run's carries a fresh
+  `-s` when its arguments pass the allowlist. Two such runs' printed commands always
+  differ.
 - `ParsedArgs` gains `paddock_args`, the user's arguments before the first `--` or the
   first positional argument, `--build-args-*` entries included, so the hint can repeat
   them.
