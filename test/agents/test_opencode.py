@@ -222,7 +222,16 @@ def _finished_run(connection: ServerConnection | None) -> FinishedRun:
 
 @pytest.mark.parametrize(
     "user_args",
-    [[], ["--auto"], ["-p", "models"], ["--prompt", "say hi"], ["--prompt=say hi"]],
+    [
+        [],
+        ["--auto"],
+        ["-p", "models"],
+        ["-p", ""],
+        ["--prompt", "say hi"],
+        ["--prompt="],
+        ["--prompt=say hi"],
+        ["--auto", "-p", "a", "--auto", "-p", "b"],
+    ],
 )
 def test_run_args_pass_a_fresh_session_id(user_args: list[str]) -> None:
     """Interface flags give a new ID; a prompt's value is no subcommand."""
@@ -248,6 +257,7 @@ def test_run_args_pass_a_fresh_session_id(user_args: list[str]) -> None:
         ["--unknown"],
         ["-p"],
         ["-p", "-c"],
+        ["-p", "a", "-p"],
     ],
 )
 def test_run_args_add_nothing_for_any_other_argument(user_args: list[str]) -> None:

@@ -3,7 +3,7 @@ status: Accepted
 date: 2026-12-19
 scope: [src/paddock/agents/, src/paddock/__main__.py, src/paddock/cli.py, src/paddock/docker/builder.py, src/paddock/run_output.py]
 summary: Each client names its own run arguments and resume arguments through two optional BaseAgent hooks, get_run_args() and get_resume_args(), and paddock prints the resume hint from them, rather than paddock knowing any agent's session store or flags, or having the agent print paddock's command in its own resume line; Claude Code is given a generated --session-id on every run whose own arguments choose no session, and OpenCode a generated -s ID only on a run whose every argument is on an allowlist of interface flags (--auto, --prompt, -p), since OpenCode rejects -s ahead of a subcommand.
-revisit-when: A client needs a fact only paddock holds, beyond what FinishedRun carries; an agent prints, or can be told to print, paddock's whole resume command, paddock's own arguments included; Claude Code stops honouring --session-id; Claude Code rejects --session-id ahead of a subcommand; OpenCode accepts -s ahead of a subcommand; Claude Code documents CLAUDE_CODE_RESUME_HINT_COMMAND; Claude Code stops saving a transcript as ~/.claude/projects/*/<id>.jsonl; a transcript Claude Code saves in the container is hidden from the host user; a client needs its run arguments placed somewhere other than before extra_args.
+revisit-when: A client needs a fact only paddock holds, beyond what FinishedRun carries; an agent prints, or can be told to print, paddock's whole resume command, paddock's own arguments included; Claude Code stops honouring --session-id; Claude Code rejects --session-id ahead of a subcommand; OpenCode accepts -s ahead of a subcommand; OpenCode stops creating a session for an unknown -s ID, or rejects paddock's ID format; Claude Code documents CLAUDE_CODE_RESUME_HINT_COMMAND; Claude Code stops saving a transcript as ~/.claude/projects/*/<id>.jsonl; a transcript Claude Code saves in the container is hidden from the host user; a client needs its run arguments placed somewhere other than before extra_args.
 ---
 
 # 029: Let Each Client Name Its Own Run and Resume Arguments
@@ -19,7 +19,8 @@ same transcript. The user has to rebuild the paddock command by hand ([#124][]).
 
 Every agent finds its session differently. OpenCode keeps sessions on its server, which
 paddock started and holds the password for. It accepts a session ID chosen up front with
-`-s`, and creates the session under that ID at the first message. Claude Code keeps a
+`-s`, and creates the session under that ID at the first message (checked on 2.5.1 and
+2.6.4). Claude Code keeps a
 transcript per session under `~/.claude/projects/` and accepts a session ID chosen up
 front with `--session-id`. Omnigent keeps conversations on its server, tagged with the
 host that ran them. Claude Code and OpenCode take an argument before the run starts,
@@ -112,14 +113,21 @@ A hook that adds arguments is needed as well as one that reads the session, beca
 server and run hooks (`get_server_args`, `prepare_run`) run only for a client paired
 with a server, and Claude Code has none.
 
-Claude Code gets a generated `--session-id` on every run, so its hint names the session
-the run used rather than the latest one in the workdir. It skips that when the user's
+A client whose agent accepts a session ID chosen up front generates one, so the hint names
+the session paddock started. The newest session in the workdir won't do: two runs may
+share a workdir, and OpenCode's runs share a server too ([ADR 019][]), so another run's
+session could be newer. A client whose agent takes no chosen ID, such as Omnigent, has to
+look its session up, and should match it to the run by more than the workdir, such as by
+host and by `FinishedRun`'s start time.
+
+Claude Code gets a generated `--session-id` on every run. It skips that when the user's
 own arguments already choose a session (`--resume`, `-r`, `--continue`, `-c`,
 `--session-id`, `--from-pr`, `--teleport`, in either `--flag value` or `--flag=value`
 form), since a second session flag would conflict; in that case the client adds no
 `--session-id` and prints no hint. It also prints no hint when no transcript exists under
 the generated ID. The ID also precedes a subcommand, as in `paddock -- mcp list`, which
-Claude Code 2.1.345 accepts.
+Claude Code 2.1.345 accepts, so skipping known flags is enough. A session-choosing flag
+that Claude Code adds later must join the skipped ones, or it conflicts with paddock's ID.
 
 OpenCode gets a generated ID the same way, as `-s ses_<32 hex digits>`, but only when
 every argument, `extra_args` included, is on an allowlist: `--auto`, `--prompt=<value>`,
@@ -127,8 +135,12 @@ or `-p` or `--prompt` followed by a value that doesn't start with `-`. Claude Co
 approach of skipping known flags is unsafe here, because OpenCode rejects `-s` ahead of a
 subcommand: `opencode --server <url> -s <id> models` exits 1 on 2.5.1 and 2.6.4. A
 subcommand that a later OpenCode adds would fail under a skip list, but only loses its
-hint under the allowlist. After the run, the client asks the server for that session,
-waiting at most two seconds. It prints no hint when the server doesn't have the session,
+hint under the allowlist. A flag joins the allowlist only if it opens the interface and leaves the choice of
+session to paddock, so `-s`, `--session`, `-c` and `--continue` stay off it. If OpenCode
+comes to accept `-s` ahead of a subcommand, a skip list must still hold those four.
+
+After the run, the client asks the server for that session, with a two-second timeout on
+each socket operation. It prints no hint when the server doesn't have the session,
 as after a run quit before its first message, or gives no usable answer.
 
 ## Consequences
@@ -138,7 +150,13 @@ as after a run quit before its first message, or gives no usable answer.
 - The hint is the last thing paddock prints, after the `.paddock` warning, and goes to
   stderr through the `paddock` logger, so `--quiet` silences it.
 - The agent's own resume line still prints, above paddock's exit marker and hint, so
-  paddock's label says to use its command, not the agent's own.
+  the hint's label says to use its command, not the agent's own.
+- A run whose own arguments choose a session gets no hint, so only the agent's own line
+  prints. That includes a run started from paddock's hint. The same goes for an OpenCode
+  run with any argument off the allowlist, such as `run` or a directory. This is a known
+  gap for resumed runs, where a client could repeat an ID the user passed explicitly.
+- If the user switches session inside the run, the hint still names the one paddock
+  started. This is accepted.
 - The hint never changes paddock's exit code, which stays the client's.
 - The user's arguments after `--` are left out of the hint, since they may hold a one-off
   prompt.
@@ -161,6 +179,7 @@ as after a run quit before its first message, or gives no usable answer.
 
 [#124]: https://github.com/todofixthis/paddock/issues/124
 [ADR 007]: 007-split-agent-args-from-replacement-command.md
+[ADR 019]: 019-run-one-shared-container-per-agent-server.md
 [ADR 027]: 027-give-omnigent-s-clients-one-shared-account-that-paddock-creates.md
 [`BaseAgent`]: ../../src/paddock/agents/__init__.py
 [`cli-subcommands.md`]: ../future/cli-subcommands.md

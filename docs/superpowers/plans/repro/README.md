@@ -178,8 +178,9 @@ network, so this check is yours to run.
    Your user config needs the paired-run block from step 1 of the first section, with
    the top-level `image` set to `paddock-opencode:latest` again if you changed it for
    Claude Code. Leave `agents.opencode.extra_args` unset: any flag there other than
-   `--auto`, `--prompt` or `-p` stops paddock choosing a session. Sign in to OpenCode if
-   it asks.
+   `--auto`, `--prompt` or `-p` stops paddock choosing a session. As in the first
+   section, this checkout must sit under the parent directory that config mounts. Sign in
+   to OpenCode if it asks.
 
 2. Quit before any message. Start OpenCode, wait for its interface, then quit it.
 
