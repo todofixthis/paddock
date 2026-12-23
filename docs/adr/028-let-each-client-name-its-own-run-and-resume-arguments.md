@@ -2,8 +2,8 @@
 status: Accepted
 date: 2026-12-19
 scope: [src/paddock/agents/, src/paddock/__main__.py, src/paddock/cli.py, src/paddock/docker/builder.py, src/paddock/run_output.py]
-summary: Each client names its own run arguments and resume arguments through two optional BaseAgent hooks, get_run_args() and get_resume_args(), and paddock prints the resume hint from them, rather than paddock knowing any agent's session store or flags; Claude Code is given a generated --session-id on every run whose own arguments choose no session.
-revisit-when: A client needs a fact only paddock holds, beyond what FinishedRun carries; an agent prints a resume command paddock can reuse unchanged; a client needs its run arguments placed somewhere other than before extra_args.
+summary: Each client names its own run arguments and resume arguments through two optional BaseAgent hooks, get_run_args() and get_resume_args(), and paddock prints the resume hint from them, rather than paddock knowing any agent's session store or flags, or having the agent print paddock's command in its own resume line; Claude Code is given a generated --session-id on every run whose own arguments choose no session.
+revisit-when: A client needs a fact only paddock holds, beyond what FinishedRun carries; an agent prints, or can be told to print, paddock's whole resume command, paddock's own arguments included; Claude Code stops honouring --session-id; Claude Code rejects --session-id ahead of a subcommand; Claude Code documents CLAUDE_CODE_RESUME_HINT_COMMAND; Claude Code stops saving a transcript as ~/.claude/projects/*/<id>.jsonl; a transcript Claude Code saves in the container is hidden from the host user; a client needs its run arguments placed somewhere other than before extra_args.
 ---
 
 # 028: Let Each Client Name Its Own Run and Resume Arguments
@@ -11,9 +11,11 @@ revisit-when: A client needs a fact only paddock holds, beyond what FinishedRun 
 ## Context
 
 When an agent exits, it prints its own command to resume the session, such as
-`opencode -s ses_1`. That command runs on the host, where the agent isn't installed, and
-without the image, mounts and server the run had. The user has to rebuild the paddock
-command by hand ([#124][]).
+`opencode -s ses_1`. That command runs on the host, outside the container, without the
+image, mounts and server the run had. Where the host has no copy of the agent, it fails.
+Where it has one, it may resume the session unsandboxed: paddock mounts the host's
+`~/.claude` into Claude Code's container, so the host's `claude --resume <id>` finds the
+same transcript. The user has to rebuild the paddock command by hand ([#124][]).
 
 Every agent finds its session differently. OpenCode keeps sessions on its server, which
 paddock started and holds the password for. Claude Code keeps a transcript per session
@@ -33,7 +35,7 @@ client must be able to take part.
 **Pros:** No new hooks to maintain.
 **Cons:** Users rebuild the paddock command after every run.
 **Risks:** A user pastes the agent's own resume command into the host shell, where it
-runs the host's copy of the agent, if any, against a different session store.
+runs the host's copy of the agent, if any, outside the container.
 
 ### Option 2: Two optional client hooks; paddock prints the hint (Accepted)
 
@@ -42,9 +44,9 @@ without a replacement command, dry runs included, placed after the server argume
 before `extra_args`. `BaseAgent.get_resume_args(run)` runs after a real run's client
 exits and returns the client's resume arguments; `None` or an empty list means no hint.
 It receives a `FinishedRun` carrying the agent arguments, the server connection, the
-start time and the workdir. Paddock prints `Resume with:` and then `paddock`, the user's
-arguments before the first `--` or the first positional argument, `--` and the resume
-arguments.
+start time and the workdir. Paddock prints `Resume with paddock, not the agent's own
+command:` and then `paddock`, the user's arguments before the first `--` or the first
+positional argument, `--` and the resume arguments.
 
 One client instance serves the whole run, so it sees `prepare_run` (when paired),
 `get_run_args` and `get_resume_args` in turn. A client keeps what it chose in an earlier
@@ -57,7 +59,11 @@ gets a hint by overriding one method.
 **Risks:** A third party's `get_resume_args` raises. Paddock catches any exception
 from it, logs a warning (silenced by `--quiet`, like every other log line) and prints no
 hint. The hook runs synchronously before paddock exits, so a hook that looks the session
-up over the network needs a timeout, or a dead server holds paddock open.
+up over the network needs a timeout, or a dead server holds paddock open. Claude Code's
+hook looks for the transcript on the host, as the host user, in a tree the container
+writes as root. A project directory the host user can't search, or a mount at
+`/root/.claude` other than the host's `~/.claude`, hides the transcript from the lookup,
+and the hint goes missing without a warning.
 
 ### Option 3: Paddock knows each agent's session store
 
@@ -76,12 +82,33 @@ Paddock reads the agent's output and rewrites its resume command into a paddock 
 **Cons:** Paddock would have to pass through and parse a TUI's output, whose wording
 each agent can change in any release.
 
+### Option 5: Have the agent print paddock's command
+
+Each client tells its agent the command to put in its own resume line, and paddock
+prints none. Claude Code 2.1.345 reads `CLAUDE_CODE_RESUME_HINT_COMMAND`, which replaces
+the word `claude` in its `claude --resume <id>` line.
+
+**Pros:** One hint, where the agent already prints one.
+**Cons:** The variable ignores any value holding a space, so it can't carry `paddock --`,
+the user's own arguments, or a later `paddock run`
+([`cli-subcommands.md`][]). An agent with no such setting gets no hint.
+**Risks:** `claude --help` doesn't list the variable, so a release could rename or drop
+it unannounced.
+
 ## Decision
 
-Option 2. It is the only option that satisfies the project's rule on clients, and the
-only one a third-party client can use. A hook that adds arguments is needed as well as
-one that reads the session, because the server and run hooks (`get_server_args`,
-`prepare_run`) run only for a client paired with a server, and Claude Code has none.
+Option 2. It is the only option that gives every client, a third party's included, a
+hint naming paddock's command without an edit to the orchestrator. Option 5 can't name
+that command for Claude Code, and nothing in it serves an agent with no setting of its
+own.
+
+Claude Code's own line could still be pointed at a command that fails loudly: set to
+`paddock`, the variable prints `paddock --resume <id>`, which paddock rejects. Paddock
+leaves it unset rather than depend on behaviour Claude Code doesn't document.
+
+A hook that adds arguments is needed as well as one that reads the session, because the
+server and run hooks (`get_server_args`, `prepare_run`) run only for a client paired
+with a server, and Claude Code has none.
 
 Claude Code gets a generated `--session-id` on every run, so its hint names the session
 the run used rather than the latest one in the workdir. It skips that when the user's
@@ -89,7 +116,8 @@ own arguments already choose a session (`--resume`, `-r`, `--continue`, `-c`,
 `--session-id`, `--from-pr`, `--teleport`, in either `--flag value` or `--flag=value`
 form), since a second session flag would conflict; in that case the client adds no
 `--session-id` and prints no hint. It also prints no hint when no transcript exists under
-the generated ID.
+the generated ID. The ID also precedes a subcommand, as in `paddock -- mcp list`, which
+Claude Code 2.1.345 accepts.
 
 ## Consequences
 
@@ -97,6 +125,8 @@ the generated ID.
   replacement command ([ADR 007][]), never on a dry run.
 - The hint is the last thing paddock prints, after the `.paddock` warning, and goes to
   stderr through the `paddock` logger, so `--quiet` silences it.
+- The agent's own resume line still prints, above paddock's exit marker and hint, so
+  paddock's label says to use its command, not the agent's own.
 - The hint never changes paddock's exit code, which stays the client's.
 - The user's arguments after `--` are left out of the hint, since they may hold a one-off
   prompt.
@@ -120,4 +150,5 @@ the generated ID.
 [ADR 007]: 007-split-agent-args-from-replacement-command.md
 [ADR 027]: 027-give-omnigent-s-clients-one-shared-account-that-paddock-creates.md
 [`BaseAgent`]: ../../src/paddock/agents/__init__.py
+[`cli-subcommands.md`]: ../future/cli-subcommands.md
 [`__main__.py`]: ../../src/paddock/__main__.py

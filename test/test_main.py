@@ -1355,7 +1355,10 @@ def test_real_run_marks_the_agent_output_and_ends_with_the_hint(
     messages = [r.getMessage() for r in caplog.records]
     assert seen == [messages.index(_STARTED) + 1]
     assert messages.index("⏹️ paddock: plain exited with code 0") == seen[0]
-    assert messages[-2:] == ["Resume with:", "paddock -- -s ses_1"]
+    assert messages[-2:] == [
+        "Resume with paddock, not the agent's own command:",
+        "paddock -- -s ses_1",
+    ]
 
 
 def test_hint_follows_the_paddock_directory_warning(
@@ -1380,7 +1383,10 @@ def test_hint_follows_the_paddock_directory_warning(
         assert plain.run("--agent", "plain") == 0
     messages = [r.getMessage() for r in caplog.records]
     warning = next(i for i, m in enumerate(messages) if "leaving in place" in m)
-    assert messages[-2:] == ["Resume with:", "paddock --agent plain -- -s ses_1"]
+    assert messages[-2:] == [
+        "Resume with paddock, not the agent's own command:",
+        "paddock --agent plain -- -s ses_1",
+    ]
     assert warning < len(messages) - 2
 
 
@@ -1399,7 +1405,7 @@ def test_raising_resume_hook_keeps_the_exit_code(
     resume.assert_called_once()
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert any("store unreadable" in r.getMessage() for r in warnings)
-    assert "Resume with:" not in [r.getMessage() for r in caplog.records]
+    assert not [r for r in caplog.records if r.getMessage().startswith("Resume with")]
 
 
 def test_replacement_command_prints_no_hint(
@@ -1417,7 +1423,7 @@ def test_replacement_command_prints_no_hint(
     resume.assert_not_called()
     run_args.assert_not_called()
     assert plain.docker.call_args.args[0][-2:] == ["img", "bash"]
-    assert "Resume with:" not in [r.getMessage() for r in caplog.records]
+    assert not [r for r in caplog.records if r.getMessage().startswith("Resume with")]
 
 
 def test_dry_run_prints_no_markers_and_no_hint(
@@ -1434,7 +1440,7 @@ def test_dry_run_prints_no_markers_and_no_hint(
     resume.assert_not_called()
     messages = [r.getMessage() for r in caplog.records]
     assert not [m for m in messages if m.startswith(("▶️ paddock:", "⏹️ paddock:"))]
-    assert "Resume with:" not in messages
+    assert not [m for m in messages if m.startswith("Resume with")]
 
 
 def test_quiet_run_prints_no_markers_and_no_hint(
@@ -1474,7 +1480,10 @@ def test_exit_code_is_the_clients_when_there_is_a_hint(
         assert plain.run() == 3
     messages = [r.getMessage() for r in caplog.records]
     assert "⏹️ paddock: plain exited with code 3" in messages
-    assert messages[-2:] == ["Resume with:", "paddock -- -s ses_1"]
+    assert messages[-2:] == [
+        "Resume with paddock, not the agent's own command:",
+        "paddock -- -s ses_1",
+    ]
 
 
 def test_resume_hook_gets_the_finished_run(

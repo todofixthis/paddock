@@ -40,11 +40,17 @@ class RunOutput:
         The user's arguments after ``--`` are left out, since they may hold a
         one-off prompt.
 
+        The label names the agent's own command because a client may print
+        its own hint above paddock's exit marker: Claude Code prints
+        ``claude --resume <id>``, which resumes on the host, outside the
+        container. Paddock found no way to suppress that line or to make it
+        print paddock's command; ADR 028's Option 5 says why.
+
         Args:
-            paddock_args: The user's arguments before the first ``--``,
-                repeated unchanged so the resumed run uses the same image,
-                mounts and server.
+            paddock_args: The user's arguments before the first ``--`` or the
+                first positional argument, repeated unchanged so the resumed
+                run uses the same image, mounts and any server.
             resume_args: The client's own resume arguments.
         """
-        logger.info("Resume with:")
+        logger.info("Resume with paddock, not the agent's own command:")
         logger.info(shlex.join(["paddock", *paddock_args, "--", *resume_args]))

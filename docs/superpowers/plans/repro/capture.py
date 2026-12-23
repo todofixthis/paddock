@@ -73,7 +73,9 @@ def capture(command: Sequence[str], out_path: str) -> int:
 
     stdin_open = True
     try:
-        with open(out_path, "wb") as out:
+        # Unbuffered, so a capture killed mid-run (by timeout, say) keeps
+        # every byte read before the kill.
+        with open(out_path, "wb", buffering=0) as out:
             while True:
                 watched: list[int] = [master]
                 if interactive and stdin_open:

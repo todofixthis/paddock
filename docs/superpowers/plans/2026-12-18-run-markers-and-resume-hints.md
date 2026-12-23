@@ -16,7 +16,7 @@
 
 - The markers and the hint go to stderr through the `paddock` logger at INFO, so `--quiet` silences them, as it does every other log line.
 - Start marker: `▶️ paddock: <agent key> started`. End marker: `⏹️ paddock: <agent key> exited with code <n>`.
-- The hint is the last thing paddock prints. It is `Resume with:` on one line, then the command on the next line.
+- The hint is the last thing paddock prints. It is `Resume with paddock, not the agent's own command:` on one line, then the command on the next line.
 - The hint command is `paddock`, then the user's own arguments before the first `--` unchanged, then `--`, then the client's resume arguments, joined with `shlex.join`.
 - No hint on a dry run, after a run with a replacement command (ADR 007), or when the hook returns `None`. Paddock's exit code is always the client's.
 - Keep printing both `docker run` argument lists on a normal run unless Task 1 shows that doing so makes the fix much more complex. Then stop and ask the user before dropping them.
@@ -53,7 +53,7 @@ An investigation with no change to paddock's code. Its results decide Task 2 and
 2. run `capture.py --out create.bin -- paddock --agent=opencode` after `docker rm -f paddock-server-opencode`, quit OpenCode once it has drawn, then the same with `--out reuse.bin`, which reuses the server;
 3. repeat both with paddock printing each `docker run` command one option per line, through a local patch the README gives;
 4. run `capture.py --dump` on each file;
-5. with the server running, fetch OpenCode's API description with `curl` from the server's published port, at `/doc` (if that answers 404, list the routes `opencode serve --help` names), using the password `docker inspect` shows, and run `opencode --help` in the client image;
+5. with the server running, fetch OpenCode's API description with `curl` from the server's published port, at `/openapi.json` (`/doc` answers with the web interface's HTML page, and `opencode serve --help` names no route), using the password `docker inspect` shows, and run `opencode --help` in the client image;
 6. paste all the output back into the session.
 
 - [ ] **Step 2: Check the script here**
@@ -167,7 +167,7 @@ In `test/test_run_output.py`, with `caplog.at_level(logging.INFO, logger="paddoc
 def test_resume_hint_prints_the_paddock_command_last(caplog: pytest.LogCaptureFixture) -> None:
     """The hint is two lines: a label, then paddock's own arguments, '--' and the resume arguments."""
     # RunOutput.resume_hint(["--agent", "opencode"], ["-s", "ses_1"]) logs exactly
-    # "Resume with:" then "paddock --agent opencode -- -s ses_1".
+    # "Resume with paddock, not the agent's own command:" then "paddock --agent opencode -- -s ses_1".
 
 
 def test_resume_hint_quotes_arguments_that_need_it(caplog: pytest.LogCaptureFixture) -> None:
@@ -382,7 +382,7 @@ Expected: all pass.
 
 - [ ] **Step 5: Hand the end-to-end check to the user**
 
-Add to `docs/superpowers/plans/repro/README.md` a section for the user to rerun Task 1's capture with this branch: the start marker, the agent's banner below paddock's output, the end marker, and `Resume with:` as the last two lines, then running the hint resumes the session.
+Add to `docs/superpowers/plans/repro/README.md` a section for the user to rerun Task 1's capture with this branch: the start marker, the agent's banner below paddock's output, the end marker, and `Resume with paddock, not the agent's own command:` as the last two lines, then running the hint resumes the session.
 
 - [ ] **Step 6: Commit**
 

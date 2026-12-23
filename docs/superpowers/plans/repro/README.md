@@ -51,27 +51,37 @@ a step says otherwise. `capture.py` is `docs/superpowers/plans/repro/capture.py`
    for f in create reuse create-split reuse-split; do echo "== $f"; python3 -I docs/superpowers/plans/repro/capture.py --dump "$f.bin"; done
    ```
 
-5. With the server running (start a run and leave it open in another terminal, or run
-   step 2 again and stop before quitting), fetch OpenCode's API description and the
-   client's help.
+5. With the server running, fetch OpenCode's API description and the client's help.
+   Paddock never stops the server, so it is still up after step 3. Check with
+   `docker ps --filter name=paddock-server-opencode`. If it isn't listed, start it with
+   `uv run paddock --agent=opencode` in another terminal, without `capture.py`, so the
+   captures from steps 2 and 3 stay as they are.
 
    ```bash
    port=$(docker port paddock-server-opencode 4096/tcp | head -n 1 | sed 's/.*://')
    pw=$(docker inspect paddock-server-opencode --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^OPENCODE_PASSWORD=//p')
-   curl -sS -u "opencode:$pw" "http://127.0.0.1:$port/doc"
+   curl -sS -u "opencode:$pw" -o openapi.json -w '%{http_code} %{content_type}\n' "http://127.0.0.1:$port/openapi.json"
    docker run --rm paddock-opencode:latest opencode --help
    ```
 
-   If `/doc` answers 404, run `docker run --rm paddock-opencode:latest opencode serve --help`
-   and fetch the route it names for the API description instead. If the password
-   variable isn't `OPENCODE_PASSWORD` or the user isn't `opencode`, read the right
-   names from `docker inspect paddock-server-opencode`.
+   Expected: `200` and a content type starting `application/json`.
+
+   - `text/html` means `/openapi.json` has moved. The server's web interface answers
+     any path it doesn't route, `/doc` included, with `200` and an HTML page.
+     `opencode serve --help` names no route, so ask the maintainer rather than
+     guessing one.
+   - `000` means the server isn't reachable. Check it's running with `docker ps` and
+     that `$port` isn't empty.
+   - `401` means the password or user is wrong, often because `$pw` came back empty.
+     If the password variable isn't `OPENCODE_PASSWORD` or the user isn't `opencode`,
+     read the right names from `docker inspect paddock-server-opencode`.
 
 6. Paste all of the output back into the session, and attach `create.bin`, `reuse.bin`,
-   `create-split.bin` and `reuse-split.bin` themselves: the next decision needs where
-   the banner starts relative to the row the `docker run` line began. Include the
+   `create-split.bin`, `reuse-split.bin` and `openapi.json` themselves: the next
+   decision needs where the banner starts relative to the row the `docker run` line
+   began, and the sessions routes and fields in the API description. Include the
    `--dump` listings, what you saw on screen for each run (where the banner landed),
-   the API description and both `--help` outputs.
+   the status line `curl` printed and the `opencode --help` output.
 
 # Checking Claude Code's session ID and resume hint (issue #124)
 
@@ -95,7 +105,8 @@ no network, so this check is yours to run.
    uv run paddock
    ```
 
-   Expected: no `Resume with:` hint, because no transcript was saved.
+   Expected: no `Resume with paddock, not the agent's own command:` hint, because no
+   transcript was saved.
 
 3. Send one message, then quit. Start Claude Code, send a short message, wait for the
    reply, then type `/exit`.
@@ -104,8 +115,16 @@ no network, so this check is yours to run.
    uv run paddock
    ```
 
-   Expected: the last lines are `Resume with:` and a `paddock -- --resume <uuid>`
-   command. Run that command, and check Claude Code shows the earlier conversation.
+   Expected: Claude Code prints its own `claude --resume <uuid>` hint, then paddock's
+   last lines are `Resume with paddock, not the agent's own command:` and a
+   `paddock -- --resume <uuid>` command with the same UUID. Run paddock's command
+   through `uv run` (`uv run paddock -- --resume <uuid>`), and check Claude Code shows
+   the earlier conversation. Quitting that resumed run prints no paddock hint, since
+   your own `--resume` already chose the session.
+
+   If the two UUIDs differ, Claude Code ignored paddock's `--session-id`. If paddock's
+   hint is missing, run step 5's `ls` on this host too. Either way, carry on with the
+   remaining steps and report it in step 6.
 
 4. Run two subcommands. Each must run and print no hint, and Claude Code must not
    reject `--session-id` ahead of the subcommand.
@@ -115,23 +134,28 @@ no network, so this check is yours to run.
    uv run paddock -- mcp list
    ```
 
-   If either fails on `--session-id`, stop and tell the maintainer: `get_run_args`
+   If either fails on `--session-id`, carry on and report it in step 6: `get_run_args`
    then needs to skip known subcommands too.
 
-5. Repeat step 3 on a Linux host as well as on macOS. On Linux, check the host user
-   can read the transcript, since a directory that root creates inside the container
-   with mode 0700 would be unreadable to you and hide every hint.
+5. Check the host user can find step 3's transcript. Paddock looks for it on the host,
+   as you, in a directory the container creates as root: if you can't search that
+   directory, paddock prints no hint and no warning. Run this on macOS after step 3,
+   with `<uuid>` from step 3's `paddock -- --resume <uuid>` line, or from Claude Code's
+   own `claude --resume <uuid>` line if paddock printed none. If you have a Linux host,
+   also run step 1 there, then step 3, then this. With no Linux host, say so in step 6.
 
    ```bash
-   ls -ld ~/.claude/projects/*/
-   ls -l ~/.claude/projects/*/*.jsonl | head
+   find ~/.claude/projects -mindepth 1 -maxdepth 1 -type d ! -user "$USER" -exec ls -ld {} +
+   ls -l ~/.claude/projects/*/<uuid>.jsonl
    ```
 
-   Expected: your own user owns, or can read, each project directory and its `.jsonl`
-   file. If either is unreadable to you (owned by root with mode 0700, say), report
-   the `ls` output: that is the failure that hides every hint. On Linux the failure
-   shows only at step 3, as a missing hint. Run the `ls` after step 3 whatever
-   happened.
+   Expected: the first command lists nothing, since you own every project directory, and
+   the second lists the transcript. A directory the first lists that you can't search
+   (owned by root with mode 0700, say) is the failure that hides every hint. On Linux
+   that failure looks like nothing more than a missing hint, so run both commands
+   whatever step 3 showed.
 
-6. Paste back the `Resume with:` output from step 3, the results of both commands in
-   step 4, and the `ls` output from step 5.
+6. Paste back step 2's last lines, step 3's last lines from Claude Code's own
+   `Resume this session with:` to paddock's command, whether the resumed run showed the
+   earlier conversation and printed no hint on exit, the results of both commands in
+   step 4, and step 5's output for each host, naming which host each came from.

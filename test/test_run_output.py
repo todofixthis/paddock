@@ -34,7 +34,7 @@ def test_resume_hint_prints_the_paddock_command_last(
     with caplog.at_level(logging.INFO, logger="paddock"):
         RunOutput.resume_hint(["--agent", "opencode"], ["-s", "ses_1"])
     assert _messages(caplog) == [
-        "Resume with:",
+        "Resume with paddock, not the agent's own command:",
         "paddock --agent opencode -- -s ses_1",
     ]
 

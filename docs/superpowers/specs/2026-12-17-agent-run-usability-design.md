@@ -103,7 +103,7 @@ agent prints. The builder picks the wording; for example:
 ### The resume hint
 
 The resume hint is the last thing paddock prints, after the end marker, so the reader
-sees the paddock command after the agent's own resume line. It reads `Resume with:`
+sees the paddock command after the agent's own resume line. It reads `Resume with paddock, not the agent's own command:`
 followed by a command line:
 
 - the user's own paddock arguments before the first `--`, unchanged, so any `--image`,
