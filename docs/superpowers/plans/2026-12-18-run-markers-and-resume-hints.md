@@ -4,7 +4,7 @@
 
 **Goal:** Fix #124 for OpenCode and Claude Code. Mark where the agent's output starts and ends, and print a paddock resume command as the last line. The garbled exit banner is diagnosed, not fixed: the cause is probably in OpenCode (see `2026-12-18-repro-notes.md`).
 
-**Architecture:** Task 1 reproduces the garbled output and checks OpenCode's API before any fix. A cloud session can't build the agent images, so the user runs that step locally from a script this plan provides. Two optional `BaseAgent` hooks carry everything agent-specific. `get_run_args()` adds arguments before a run, which Claude Code uses for `--session-id`. `get_resume_args()` names the session afterwards. A new `RunOutput` class in `src/paddock/run_output.py` owns the markers and the hint (and the printed `docker run` commands, if Task 2 is kept), so `run()` in `src/paddock/__main__.py` only calls it. Omnigent's hint is not here: it needs #125 part 1's per-run host identity, so it goes in that branch's plan. No agent-facing guidance changes before Task 1, so there was no pre-work to commit; the `e2e-testing` skill changes in Task 7, once the markers exist.
+**Architecture:** Task 1 reproduces the garbled output and checks OpenCode's API before any fix. A cloud session can't build the agent images, so the user runs that step locally from a script this plan provides. Two optional `BaseAgent` hooks carry everything agent-specific. `get_run_args()` adds arguments before a run, which Claude Code uses for `--session-id`. `get_resume_args()` names the session afterwards. A new `RunOutput` class in `src/paddock/run_output.py` owns the markers and the hint, so `run()` in `src/paddock/__main__.py` only calls it. Omnigent's hint is not here: it needs #125 part 1's per-run host identity, so it goes in that branch's plan. No agent-facing guidance changes before Task 1, so there was no pre-work to commit; the `e2e-testing` skill changes in Task 7, once the markers exist.
 
 **Tech Stack:** Python 3, pytest with pytest-mock, mypy strict, Docker for the reproduction.
 
@@ -23,7 +23,7 @@
 - Claude Code skips `--session-id`, and its hint, when the user's arguments already contain `--resume`, `-r`, `--continue`, `-c`, `--session-id`, `--from-pr` or `--teleport`, in either the `--flag value` or the `--flag=value` form.
 - OpenCode gets a generated `-s <id>` only when every one of the user's arguments is a known interface flag, and returns no hint when that session doesn't exist or on any failure.
 - Tests read paddock's log lines as log records, never from `capsys`: pytest's logging plugin puts handlers on the root logger, so `_setup_logging`'s `basicConfig` does nothing and log lines never reach `capsys`. A positive test uses `caplog.at_level(logging.INFO, logger="paddock")`. A `--quiet` test can't use `caplog.at_level`, which re-enables logging; it uses the `paddock_log_records` fixture Task 3 adds to `test/conftest.py`.
-- `run()` builds the client's command once, with `build()`, and passes that list to `subprocess.run` (`build_groups`, flattened, only if Task 2 is kept), so every hook runs once and the printed command is the one executed.
+- `run()` builds the client's command once, with `build()`, and passes that list to `subprocess.run`, so every hook runs once and the printed command is the one executed.
 - A cloud session can't build the bundled images: their `RUN` steps get no network. Where a step needs an image, hand it to the user as Task 1 does. Never work around the build.
 
 ## Review Focus
@@ -80,68 +80,9 @@ If OpenCode's renderer is at fault, draft the upstream report in the notes file 
 
 Run `git status` to catch any related unstaged or untracked files, then use the `creative-commits` skill and `uv run git commit`.
 
-### Task 2: Print each `docker run` command across several lines
+### Task 2: Dropped
 
-**Proposed: drop.** Task 1 found that splitting the lines has no effect on the garble, so only readability would justify it. Awaiting the maintainer's decision; don't start until they give it. If kept, add `format_command` to the existing `RunOutput`, and ignore the `test/test_main.py` line numbers below, which have moved: find the tests by what each does.
-
-**Files:**
-- Create: `src/paddock/run_output.py`
-- Modify: `src/paddock/docker/builder.py`, `src/paddock/docker/managed.py`, `src/paddock/docker/server.py`, `src/paddock/docker/environment.py`, `src/paddock/__main__.py`
-- Test: `test/test_run_output.py`, `test/docker/test_builder.py`, `test/docker/test_managed.py`, `test/docker/test_environment.py`, `test/test_main.py`
-
-**Interfaces:**
-- Produces:
-  - `DockerCommandBuilder.build_groups(*, command: list[str], agent_args: Sequence[str] = ()) -> list[list[str]]`. Each inner list is one line's tokens: `["docker", "run"]`, then one group per option with its value (`["--name", "c"]`, `["-v", "/a:/b:rw"]`), and last the image with the command and its arguments. `build()` keeps its signature and returns the groups concatenated.
-  - `ContainerSpec.run_argv_groups() -> list[list[str]]` in `src/paddock/docker/managed.py`, grouped the same way, with `run_argv()` returning it concatenated. `LaunchResult` stores `run_argv_groups: list[list[str]] | None` in place of `run_argv`, and gains a `run_argv` property returning the groups concatenated (or `None`), so `test/docker/test_server.py` stays as it is. Update the positional `LaunchResult(...)` constructions in `test/test_main.py` to pass groups.
-  - `ContainerEnvironment.flag_groups() -> list[list[str]]` in `src/paddock/docker/environment.py`, one `["-e", …]` group per variable, with `flags()` returning it concatenated.
-  - `class RunOutput` with `@staticmethod format_command(groups: Sequence[Sequence[str]]) -> str`.
-
-- [ ] **Step 1: Write the failing tests**
-
-```python
-def test_format_command_puts_each_group_on_its_own_line() -> None:
-    """Each group is one line, indented after the first, and every line but the last ends with a continuation."""
-    groups = [["docker", "run"], ["--rm"], ["--name", "c"], ["-v", "/a:/b:rw"], ["img", "opencode", "--server", "http://s:1"]]
-    assert RunOutput.format_command(groups) == (
-        "docker run \\\n  --rm \\\n  --name c \\\n  -v /a:/b:rw \\\n  img opencode --server http://s:1"
-    )
-
-
-def test_format_command_round_trips_through_a_shell() -> None:
-    """With its line continuations removed, the text splits back into the original tokens, quoting included."""
-    groups = [["docker", "run"], ["-v", "/a b:/c:rw"], ["-e", "X=it's"], ["img", "cmd"]]
-    text = RunOutput.format_command(groups)
-    assert shlex.split(text.replace("\\\n", " ")) == [t for g in groups for t in g]
-```
-
-In `test/docker/test_builder.py` and `test/docker/test_managed.py`, add a test each that the groups concatenate to what `build()` or `run_argv()` returns, and that the server's groups keep each `--label` and `-p` with its value.
-
-- [ ] **Step 2: Run them to verify they fail**
-
-Run: `uv run pytest test/test_run_output.py test/docker -v`
-Expected: the new tests FAIL; the rest pass.
-
-- [ ] **Step 3: Implement the groups and `RunOutput.format_command`**
-
-Build the groups where each option is appended today, rather than splitting a flat list afterwards. Quote each token with `shlex.quote`.
-
-- [ ] **Step 4: Print both commands with `format_command`**
-
-Replace both `print(shlex.join(...))` calls in `src/paddock/__main__.py`. Keep them on stdout. In `run()`, call `build_groups` once, print it with `format_command`, and pass its concatenation to `subprocess.run`; don't also call `build()`. Then update the tests that read the printed command:
-- `_dry_run_argv` (about line 559 of `test/test_main.py`): split with `shlex.split(out.replace("\\\n", " "))`.
-- `test_dry_run_prints_a_re_runnable_command`: the same.
-- The tests near lines 878 and 891 that order the server's and the client's lines with `splitlines()`: find each command by its first line, `docker run \`, instead.
-- The test near line 1094 that asserts two lines: count `docker run` lines instead.
-- The test near line 488 that uses `.split()`: use the same `shlex.split` form.
-
-- [ ] **Step 5: Run the tests and checks**
-
-Run: `uv run pytest && uv run mypy src test && uv run ruff check && uv run black --check .`
-Expected: all pass.
-
-- [ ] **Step 6: Commit**
-
-Run `git status` to catch any related unstaged or untracked files, then use the `creative-commits` skill and `uv run git commit`.
+The maintainer dropped splitting the printed `docker run` commands across lines: Task 1 found it has no effect on the garble. Both commands still print on one line each.
 
 ### Task 3: Markers and the resume hint in `run()`
 
@@ -151,7 +92,7 @@ Run `git status` to catch any related unstaged or untracked files, then use the 
 - Test: `test/test_run_output.py`, `test/test_main.py`, `test/test_cli.py`, `test/conftest.py`, and every test module that builds `ParsedArgs(...)` by keyword (`rg -l "ParsedArgs\(" test`), which needs `paddock_args=[]`
 
 **Interfaces:**
-- Consumes: `RunOutput` from Task 2 (or create the class here if Task 2 was replaced).
+- Creates `RunOutput`.
 - Produces, in `src/paddock/agents/__init__.py`:
   - `BaseAgent.get_run_args(self, agent_args: Sequence[str]) -> list[str]`, default `[]`. Called once per run without a replacement command, dry runs included, from `DockerCommandBuilder`. `agent_args` is the configured `extra_args` followed by the user's arguments after `--`.
   - `BaseAgent.get_resume_args(self, run: FinishedRun) -> list[str] | None`, default `None`. Called after a real run's client exits, never on a dry run or after a replacement command. It must return `None` rather than raise.
@@ -327,7 +268,7 @@ Run `git status` to catch any related unstaged or untracked files, then use the 
 
 ### Task 5: OpenCode's hint
 
-**Awaiting the maintainer's review of this design; don't start until they approve it.** It follows Claude Code's: paddock chooses the session ID. `2026-12-18-repro-notes.md` holds the evidence.
+The maintainer approved this design. It follows Claude Code's: paddock chooses the session ID. `2026-12-18-repro-notes.md` holds the evidence.
 
 **Files:**
 - Modify: `src/paddock/agents/opencode.py`, `docs/adr/029-let-each-client-name-its-own-run-and-resume-arguments.md`
@@ -415,14 +356,14 @@ Run `git status` to catch any related unstaged or untracked files, then use the 
 
 ### Task 6: User docs
 
-Start this task once Tasks 2 and 5 are decided, and done if kept. If Task 5 is dropped, say on OpenCode's page that it gets no hint, and leave out what follows about its `-s`.
+Start this task once Task 5 is done.
 
 **Files:**
 - Modify: `README.rst`, `docs/usage/configuration.rst`, `docs/usage/docker-images.rst`, `docs/usage/agents/opencode.rst`, `docs/usage/agents/claude.rst`
 
 - [ ] **Step 1: Document the markers and the hint**
 
-Say what the markers look like and that `--quiet` silences them, where `docs/usage/configuration.rst` describes `--quiet` and `--dry-run`. On each agent's page, say when the hint appears and when it doesn't, including a run that quits before its first message, and an OpenCode run whose arguments, `extra_args` included, hold anything but `--auto`, `-p` or `--prompt`. Say that a run resuming a session the user named prints none. Say that paddock passes Claude Code a fresh `--session-id`, and OpenCode a fresh `-s`, on such runs, dry runs included. Add the new flags to the example commands on `docs/usage/agents/opencode.rst` and `docs/usage/agents/claude.rst`. If Task 2 changed the printed command's layout, update the examples in `docs/usage/docker-images.rst` and `docs/usage/agents/opencode.rst`, and any README text that shows it. Update `docs/usage/docker-images.rst`'s sentence that nothing appears after the `docker run` command until you press ⌃C: the start marker now appears.
+Say what the markers look like and that `--quiet` silences them, where `docs/usage/configuration.rst` describes `--quiet` and `--dry-run`. On each agent's page, say when the hint appears and when it doesn't, including a run that quits before its first message, and an OpenCode run whose arguments, `extra_args` included, hold anything but `--auto`, `-p` or `--prompt`. Say that a run resuming a session the user named prints none. Say that paddock passes Claude Code a fresh `--session-id`, and OpenCode a fresh `-s`, on such runs, dry runs included. Add the new flags to the example commands on `docs/usage/agents/opencode.rst` and `docs/usage/agents/claude.rst`. Update `docs/usage/docker-images.rst`'s sentence that nothing appears after the `docker run` command until you press ⌃C: the start marker now appears.
 
 - [ ] **Step 2: Build the docs**
 
@@ -435,7 +376,7 @@ Run `git status` to catch any related unstaged or untracked files, then use the 
 
 ### Task 7: Agent guidance, upstream report and clean-up
 
-Start this task only once the user has reported the results of the README's checks, Task 5's included if it was kept, and of the terminal test in the notes file, or has said to go ahead without them.
+Start this task only once the user has reported the results of the README's checks, Task 5's included, and of the terminal test in the notes file, or has said to go ahead without them.
 
 **Files:**
 - Modify: `.agents/skills/e2e-testing/SKILL.md`
@@ -465,7 +406,6 @@ Run `git status` to catch any related unstaged or untracked files, then use the 
 - No separate worktree: the session may push only `claude/zen-wozniak-ua8hzc`.
 - The design doc in `docs/superpowers/specs/` stays: it covers later branches too.
 - A Claude Code dry run prints a fresh `--session-id`, and an OpenCode one a fresh `-s`, so its output differs on every run. A dry run shows what a real run would execute, and a real run needs the flag. Running the printed command twice reuses one ID; the docs say so (Task 6).
-- If Task 2 is kept, the builders return grouped arguments rather than `RunOutput` guessing which docker options take a value.
 - `FinishedRun.agent_args` has no consumer in this plan; it is there for Omnigent's hook in the #125 part 1 plan, which needs to know whether the user resumed a conversation.
 - The ADR is written in Task 3, not as pre-work: what it records depends on Task 1's findings, which only the user can supply.
 
@@ -473,7 +413,7 @@ Run `git status` to catch any related unstaged or untracked files, then use the 
 
 - [ ] Every spec requirement in scope has a task.
 - [ ] Every step lets the implementer write one reasonable thing.
-- [ ] Names match across tasks: `RunOutput`, `FinishedRun`, `get_run_args`, `get_resume_args`, `paddock_args`, `build_groups`, `ContainerSpec.run_argv_groups`, `auth_headers`, `paddock_log_records`.
+- [ ] Names match across tasks: `RunOutput`, `FinishedRun`, `get_run_args`, `get_resume_args`, `paddock_args`, `auth_headers`, `paddock_log_records`.
 - [ ] Each Review Focus line has its test in the owning task.
 - [ ] The plan header includes a `**Worktree:**` field naming the existing worktree and branch.
 - [ ] The final task deletes the plan file.
