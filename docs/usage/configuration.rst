@@ -432,8 +432,9 @@ source, takes no part in merging, and ignores the allowlist.
      - Prints usage and exits.
    * - Quiet
      - ``--quiet``
-     - Suppresses logging, warnings and the printed ``docker run`` commands. Errors
-       still print.
+     - Suppresses logging, warnings, the :ref:`markers and the resume hint
+       <usage/configuration:Markers and the resume hint>`, and the printed ``docker
+       run`` commands. Errors still print.
    * - Version
      - ``--version``
      - Prints the paddock version and exits.
@@ -447,6 +448,50 @@ A prompt needs ``--`` in front of it: ``paddock "fix this bug"`` tries to execut
 command named ``fix this bug``. Flags before ``--`` must be spelt in full; paddock
 rejects abbreviations and unknown flags. paddock exits with the container's exit status,
 Docker's when a build or pull fails, 1 on a config error and 2 on an unknown flag.
+
+Markers and the resume hint
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+paddock logs a line just before the container starts and another when it exits, so you
+can tell the agent's output from paddock's own:
+
+::
+
+   ▶️ paddock: claude started
+   …
+   ⏹️ paddock: claude exited with code 0
+
+A dry run prints neither marker. The markers name the :ref:`agent
+<usage-configuration-agent>` the run is configured for, even when a command replaces the
+agent's: ``false`` for the shell.
+
+When a ``claude`` or ``opencode`` run leaves a session you can return to, the last thing
+paddock prints is the command that resumes it:
+
+::
+
+   Resume with paddock, not the agent's own command:
+   paddock --image=paddock-claude:latest -- --resume 0d5c1f0e-6f0b-4c57-9d0a-3b1f6a52c7e4
+
+The agent may print a resume command of its own above the exit marker, such as ``claude
+--resume <ID>``. Use paddock's instead: the agent's runs on your host, outside the
+container.
+
+The hint repeats the paddock flags you typed and leaves out everything you passed after
+``--``, which may have been a one-off prompt. It doesn't show the directory you ran
+paddock in or any ``PADDOCK_*`` variables, so run it from the same directory with the
+same variables set. If you switched sessions during the run, the hint still names the
+one paddock started, or doesn't print if you sent no message in that one.
+
+A run never gets a hint if it is a dry run, uses ``--quiet``, has a command in place of
+the agent's, or uses the ``false`` or ``omnigent-claude`` agent. For the other cases, see
+the pages for :ref:`claude <usage/agents/claude:Resuming a session>` and :ref:`opencode
+<usage/agents/opencode:Resuming a session>`.
+
+The markers and the hint go to stderr with the rest of paddock's log. The printed
+``docker run`` commands go to stdout, as the container's output does. No flag hides only
+the markers: ``--quiet`` hides the printed commands as well. ``2>/dev/null`` keeps the
+commands, but hides everything else on stderr, errors included.
 
 Directives
 ----------
@@ -605,10 +650,11 @@ The arguments follow the agent's command and come before anything after ``--``. 
    [agents.claude]
    extra_args = ["--verbose"]
 
-``paddock -- "fix it"`` runs ``claude --verbose "fix it"``. They never reach paddock's
-own flags: ``extra_args = ["--quiet"]`` passes ``--quiet`` to the agent. A :ref:`command
-<usage/configuration:Run options>` that replaces the agent's drops them, along with the
-agent's command.
+``paddock -- "fix it"`` runs ``claude --session-id <new ID> --verbose "fix it"``, where
+``--session-id`` is :ref:`paddock's own <usage/agents/claude:Resuming a session>`. Your
+arguments never reach paddock's own flags: ``extra_args = ["--quiet"]`` passes
+``--quiet`` to the agent. A :ref:`command <usage/configuration:Run options>` that
+replaces the agent's drops them, along with the agent's command.
 
 Because your arguments come first, don't end the list with an option whose value is
 optional, such as Claude Code's ``--resume``: the agent would take the first thing after

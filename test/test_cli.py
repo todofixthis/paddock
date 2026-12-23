@@ -219,3 +219,9 @@ def test_agent_half_flags_accept_the_space_form() -> None:
 def test_agent_server_false_is_kept_as_written() -> None:
     """The config source, not the parser, maps "false" to no server."""
     assert parse_args(["--agent-server=false"]).agent_server == "false"
+
+
+def test_paddock_args_keep_build_args_and_stop_at_the_separator() -> None:
+    """paddock_args holds every token before '--', --build-args-* included, so a hint can repeat them."""
+    parsed = parse_args(["--build-args-X=y", "--image", "i", "--", "-p"])
+    assert parsed.paddock_args == ["--build-args-X=y", "--image", "i"]

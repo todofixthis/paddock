@@ -33,6 +33,7 @@ def _empty_parsed() -> ParsedArgs:
         dry_run=False,
         image=None,
         network=None,
+        paddock_args=[],
         quiet=False,
         volumes={},
         workdir=None,

@@ -12,9 +12,10 @@ default :ref:`agent <usage-configuration-agent>`, so a config that sets only an
 What paddock runs
 -----------------
 
-- **The command:** ``claude``, followed by your :ref:`extra_args
-  <usage/agents/claude:Arguments on every run>` and anything after ``--``. The image
-  needs ``claude`` on its ``PATH``; see :doc:`Custom Docker Images
+- **The command:** ``claude``, followed by a :ref:`new session ID
+  <usage/agents/claude:Resuming a session>` unless your arguments choose the session,
+  your :ref:`extra_args <usage/agents/claude:Arguments on every run>` and anything after
+  ``--``. The image needs ``claude`` on its ``PATH``; see :doc:`Custom Docker Images
   </usage/docker-images>`.
 -  **The container:** ``paddock-<workdir name>-claude``, removed when Claude Code exits.
 - **No server.** Claude Code runs whole in the one container, so none of the
@@ -47,6 +48,31 @@ The mount pins the file as it was when the container started, and Claude Code on
 host replaces the file on each save. Run both at once and the container reads stale
 state, and what it writes to the file is lost.
 
+Resuming a session
+------------------
+
+Unless your own arguments choose the session, paddock starts Claude Code with a new
+``--session-id``, so ``paddock`` runs ``claude --session-id <new ID>``. A dry run prints
+one too, so its ``docker run`` command differs each time. When Claude Code exits, paddock
+prints the command that resumes that session, ending in ``-- --resume <ID>``; see
+:ref:`Markers and the resume hint <usage/configuration:Markers and the resume hint>`.
+
+Some runs :ref:`never get a hint <usage/configuration:Markers and the resume hint>`,
+whatever the agent. paddock also prints none in these cases:
+
+- **You quit before your first message.** Claude Code has saved no session to resume.
+- **Your own arguments choose the session.** With ``--continue``, ``-c``, ``--from-pr``,
+  ``--resume``, ``-r``, ``--session-id`` or ``--teleport``, in ``extra_args`` or after
+  ``--``, paddock adds no ``--session-id``. A run started from paddock's own hint is one
+  of these: run the same command to resume it again. After any other, run ``paddock --
+  --resume <ID>`` with your usual paddock flags, taking the ID from the resume command
+  Claude Code prints.
+- **paddock can't find the session on your host.** It looks for the session's transcript
+  under ``~/.claude/projects``. It finds none if you mount another directory at
+  ``/root/.claude/projects``, or if your user can't open the directory that holds the
+  transcript. The second can happen under rootful Docker on Linux, where the container
+  writes as root.
+
 Building the image
 ------------------
 
@@ -67,10 +93,10 @@ Set arguments Claude Code should get on every run under ``[agents.claude]``:
    [agents.claude]
    extra_args = ["--verbose"]
 
-``paddock -- "fix it"`` then runs ``claude --verbose "fix it"``. Your arguments come
-before anything after ``--``, so don't end the list with an option whose value is
-optional, such as ``--resume``: Claude Code would take your prompt as its value. Pass
-those after ``--`` instead: ``paddock -- --resume``.
+``paddock -- "fix it"`` then runs ``claude --session-id <new ID> --verbose "fix it"``.
+Your arguments come before anything after ``--``, so don't end the list with an option
+whose value is optional, such as ``--resume``: Claude Code would take your prompt as its
+value. Pass those after ``--`` instead: ``paddock -- --resume``.
 
 :ref:`agents.\<name>.extra_args <usage-configuration-agentsnameextra_args>` covers how
 sources combine, how to clear the list for one project, and what a project file may set.
