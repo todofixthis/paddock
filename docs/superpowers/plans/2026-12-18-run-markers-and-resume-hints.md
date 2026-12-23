@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Fix #124 for OpenCode and Claude Code. Mark where the agent's output starts and ends, stop the agent's exit banner drawing over paddock's output, and print a paddock resume command as the last line.
+**Goal:** Fix #124 for OpenCode and Claude Code. Mark where the agent's output starts and ends, and print a paddock resume command as the last line. The garbled exit banner is diagnosed, not fixed: the cause is probably in OpenCode (see `2026-12-18-repro-notes.md`).
 
-**Architecture:** Task 1 reproduces the garbled output and checks OpenCode's API before any fix. A cloud session can't build the agent images, so the user runs that step locally from a script this plan provides. Two optional `BaseAgent` hooks carry everything agent-specific. `get_run_args()` adds arguments before a run, which Claude Code uses for `--session-id`. `get_resume_args()` names the session afterwards. A new `RunOutput` class in `src/paddock/run_output.py` owns the markers, the printed `docker run` commands and the hint, so `run()` in `src/paddock/__main__.py` only calls it. Omnigent's hint is not here: it needs #125 part 1's per-run host identity, so it goes in that branch's plan. No agent-facing guidance changes before Task 1, so there was no pre-work to commit; the `e2e-testing` skill changes in Task 7, once the markers exist.
+**Architecture:** Task 1 reproduces the garbled output and checks OpenCode's API before any fix. A cloud session can't build the agent images, so the user runs that step locally from a script this plan provides. Two optional `BaseAgent` hooks carry everything agent-specific. `get_run_args()` adds arguments before a run, which Claude Code uses for `--session-id`. `get_resume_args()` names the session afterwards. A new `RunOutput` class in `src/paddock/run_output.py` owns the markers and the hint (and the printed `docker run` commands, if Task 2 is kept), so `run()` in `src/paddock/__main__.py` only calls it. Omnigent's hint is not here: it needs #125 part 1's per-run host identity, so it goes in that branch's plan. No agent-facing guidance changes before Task 1, so there was no pre-work to commit; the `e2e-testing` skill changes in Task 7, once the markers exist.
 
 **Tech Stack:** Python 3, pytest with pytest-mock, mypy strict, Docker for the reproduction.
 
@@ -21,9 +21,9 @@
 - No hint on a dry run, after a run with a replacement command (ADR 007), or when the hook returns `None`. Paddock's exit code is always the client's.
 - Keep printing both `docker run` argument lists on a normal run unless Task 1 shows that doing so makes the fix much more complex. Then stop and ask the user before dropping them.
 - Claude Code skips `--session-id`, and its hint, when the user's arguments already contain `--resume`, `-r`, `--continue`, `-c`, `--session-id`, `--from-pr` or `--teleport`, in either the `--flag value` or the `--flag=value` form.
-- OpenCode returns no hint when more than one session qualifies, and on any failure.
+- OpenCode gets a generated `-s <id>` only when every one of the user's arguments is a known interface flag, and returns no hint when that session doesn't exist or on any failure.
 - Tests read paddock's log lines as log records, never from `capsys`: pytest's logging plugin puts handlers on the root logger, so `_setup_logging`'s `basicConfig` does nothing and log lines never reach `capsys`. A positive test uses `caplog.at_level(logging.INFO, logger="paddock")`. A `--quiet` test can't use `caplog.at_level`, which re-enables logging; it uses the `paddock_log_records` fixture Task 3 adds to `test/conftest.py`.
-- `run()` builds the client's command once, with `build_groups`, and flattens that for `subprocess.run`, so every hook runs once and the printed command is the one executed.
+- `run()` builds the client's command once, with `build()`, and passes that list to `subprocess.run` (`build_groups`, flattened, only if Task 2 is kept), so every hook runs once and the printed command is the one executed.
 - A cloud session can't build the bundled images: their `RUN` steps get no network. Where a step needs an image, hand it to the user as Task 1 does. Never work around the build.
 
 ## Review Focus
@@ -38,7 +38,7 @@
 
 ### Task 1: Reproduce the garbled output and check OpenCode's API
 
-An investigation with no change to paddock's code. Its results decide Task 2 and whether Task 5 runs.
+An investigation with no change to paddock's code. Its results decide Task 2 and Task 5. Done: see `2026-12-18-repro-notes.md`.
 
 **Files:**
 - Create: `docs/superpowers/plans/repro/capture.py` and `docs/superpowers/plans/repro/README.md` (scratch; deleted in Task 7)
@@ -82,7 +82,7 @@ Run `git status` to catch any related unstaged or untracked files, then use the 
 
 ### Task 2: Print each `docker run` command across several lines
 
-Do this task as written only for Task 1's outcome A.
+**Proposed: drop.** Task 1 found that splitting the lines has no effect on the garble, so only readability would justify it. Awaiting the maintainer's decision; don't start until they give it. If kept, add `format_command` to the existing `RunOutput`, and ignore the `test/test_main.py` line numbers below, which have moved: find the tests by what each does.
 
 **Files:**
 - Create: `src/paddock/run_output.py`
@@ -327,39 +327,55 @@ Run `git status` to catch any related unstaged or untracked files, then use the 
 
 ### Task 5: OpenCode's hint
 
-Skip this task if Task 1 marked it dropped.
+**Awaiting the maintainer's review of this design; don't start until they approve it.** It follows Claude Code's: paddock chooses the session ID. `2026-12-18-repro-notes.md` holds the evidence.
 
 **Files:**
-- Modify: `src/paddock/agents/opencode.py`
-- Test: `test/agents/test_opencode.py`
+- Modify: `src/paddock/agents/opencode.py`, `docs/adr/029-let-each-client-name-its-own-run-and-resume-arguments.md`
+- Test: `test/agents/test_opencode.py`, `test/test_main.py`
 
 **Interfaces:**
-- Consumes: `get_resume_args` and `FinishedRun` from Task 3; `LoopbackClient` from `src/paddock/agents/http.py`; the API shape Task 1 recorded.
+- Consumes: `get_run_args`, `get_resume_args` and `FinishedRun` from Task 3; `LoopbackClient` from `src/paddock/agents/http.py`.
 - Produces: `@staticmethod OpenCodeServer.auth_headers(secret: str) -> dict[str, str]`, used by `is_ready` and by the hook.
 
 - [ ] **Step 1: Write the failing tests**
 
-Stub `LoopbackClient.request` with responses in the shape Task 1 recorded.
+Stub `LoopbackClient.request` for the `get_resume_args` tests.
 
 ```python
-def test_resume_args_name_the_one_session_updated_since_start() -> None:
-    """One session in the workdir updated after started_at gives ["-s", its id]."""
+@pytest.mark.parametrize(
+    "user_args",
+    [[], ["--auto"], ["-p", "models"], ["--prompt", "say hi"], ["--prompt=say hi"]],
+)
+def test_run_args_pass_a_fresh_session_id(user_args: list[str]) -> None:
+    """Interface flags alone give ["-s", "ses_" + 32 hex digits]; a prompt's value is never read as a subcommand."""
 
 
-def test_resume_args_ignore_sessions_from_other_directories_or_earlier() -> None:
-    """Sessions in another directory, or last updated before started_at, don't count."""
+@pytest.mark.parametrize(
+    "user_args",
+    [["-s", "x"], ["--session=x"], ["-c"], ["--continue"], ["models"], ["run", "hi"], ["--auto", "models"], ["some/dir"], ["--version"], ["--unknown"], ["-p"], ["-p", "-c"]],
+)
+def test_run_args_add_nothing_for_any_other_argument(user_args: list[str]) -> None:
+    """A session flag, a subcommand, a directory or an unknown flag gives [], since -s ahead of a subcommand fails."""
 
 
-def test_resume_args_are_none_when_two_sessions_qualify() -> None:
-    """Two clients in one workdir share a server, so two candidates mean no hint rather than a guess."""
+def test_resume_args_name_the_session_once_the_server_has_it() -> None:
+    """A 200 from /api/session/<id> gives ["-s", id]."""
+
+
+def test_resume_args_are_none_when_no_message_was_sent() -> None:
+    """A 404 gives None: OpenCode creates the session at the first message."""
+
+
+def test_resume_args_are_none_when_paddock_chose_no_session() -> None:
+    """After get_run_args(["-c"]), get_resume_args returns None and sends no request."""
 
 
 def test_resume_args_are_none_when_the_server_cannot_be_reached() -> None:
-    """A PaddockEnvironmentError or a non-200 answer from the server gives None, not an exception."""
+    """A PaddockEnvironmentError gives None, not an exception."""
 
 
 def test_resume_args_are_none_for_an_unexpected_body() -> None:
-    """A 200 whose body isn't the recorded shape (not JSON, a missing field, a wrong type) gives None, not an exception."""
+    """A 200 that isn't JSON naming this session gives None: OpenCode answers unknown paths with 200 and HTML."""
 
 
 def test_resume_args_are_none_without_a_connection() -> None:
@@ -369,33 +385,44 @@ def test_resume_args_are_none_without_a_connection() -> None:
 - [ ] **Step 2: Run them to verify they fail**
 
 Run: `uv run pytest test/agents/test_opencode.py -v`
-Expected: `test_resume_args_name_the_one_session_updated_since_start` FAILS; the `None` cases may already pass against the default.
+Expected: the tests expecting arguments FAIL; the `None` and `[]` cases may already pass against the defaults.
 
-- [ ] **Step 3: Implement `OpenCodeAgent.get_resume_args`**
+- [ ] **Step 3: Implement both hooks in `OpenCodeAgent`**
 
-Request through `connection.host_url` with `OpenCodeServer.auth_headers` and a `LoopbackClient` built with `OpenCodeServer.READY_TIMEOUT`. Validate the body's shape before reading it. Compare directories against `str(run.workdir)`. If Task 1 found a field that ties a session to its client, use it to pick the session exactly. If not, keep the rule above, and Task 7 says in the PR description that the hint can name another client's session that was active during this run.
+In `get_run_args`, store `f"ses_{uuid.uuid4().hex}"` on `self` and return it after `-s`, only when every token is `--auto`, `--prompt=<value>`, or `-p` or `--prompt` followed by a value that doesn't start with `-` (how OpenCode reads one that does is unchecked). Otherwise clear the stored ID and return `[]`. This is an allowlist, not Claude Code's skip list, so that a subcommand a later OpenCode adds loses the hint instead of failing the run; say so in a comment.
 
-- [ ] **Step 4: Run the tests and checks**
+In `get_resume_args`, request `GET /api/session/<id>` through `connection.host_url`, with `OpenCodeServer.auth_headers` and a `LoopbackClient` built with `OpenCodeServer.READY_TIMEOUT`. Return the arguments only for a 200 whose JSON body has `data.id` equal to the stored ID.
+
+- [ ] **Step 4: Update `test/test_main.py` and ADR 029**
+
+Run `uv run pytest test/test_main.py`. In each OpenCode test that now sees `-s <id>`, patch `uuid.uuid4` as the Claude Code tests' `fixed_session_id` fixture does. A real-run OpenCode test also needs `LoopbackClient.request` stubbed, since the hook calls the server after the client exits. In ADR 029, name OpenCode's generated ID and its allowlist in the summary, the Decision and the Consequence about each run's printed command, correct the Context's account of OpenCode, and add to `revisit-when` OpenCode accepting `-s` ahead of a subcommand. Then run `phx-adr index` and `phx-adr check`. The ADR owes the surrogate review; the controller runs it.
+
+- [ ] **Step 5: Run the tests and checks**
 
 Run: `uv run pytest && uv run mypy src test && uv run ruff check && uv run black --check .`
 Expected: all pass.
 
-- [ ] **Step 5: Hand the end-to-end check to the user**
+- [ ] **Step 6: Hand the end-to-end check to the user**
 
-Add to `docs/superpowers/plans/repro/README.md` a section for the user to rerun Task 1's capture with this branch: the start marker, the agent's banner below paddock's output, the end marker, and `Resume with paddock, not the agent's own command:` as the last two lines, then running the hint resumes the session.
+Add to `docs/superpowers/plans/repro/README.md` a section for the user, against the bundled image rebuilt at its current pin, after `docker rm -f paddock-server-opencode`:
+- `paddock --agent=opencode`, one message, then quit: the last two lines are the hint, its ID matches the banner's `Continue` line, and running it resumes the session. The resumed run prints no hint, since its `-s` is the user's own.
+- The same, quitting before a message: no hint.
+- `paddock --agent=opencode -- models`: it runs, with no hint.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 Run `git status` to catch any related unstaged or untracked files, then use the `creative-commits` skill and `uv run git commit`.
 
 ### Task 6: User docs
+
+Start this task once Tasks 2 and 5 are decided, and done if kept. If Task 5 is dropped, say on OpenCode's page that it gets no hint, and leave out what follows about its `-s`.
 
 **Files:**
 - Modify: `README.rst`, `docs/usage/configuration.rst`, `docs/usage/docker-images.rst`, `docs/usage/agents/opencode.rst`, `docs/usage/agents/claude.rst`
 
 - [ ] **Step 1: Document the markers and the hint**
 
-Say what the markers look like and that `--quiet` silences them, where `docs/usage/configuration.rst` describes `--quiet` and `--dry-run`. On each agent's page, say when the hint appears and when it doesn't, including OpenCode's two-clients case and Claude Code's no-transcript case. Say that paddock passes Claude Code a fresh `--session-id` on every run, a dry run included. If Task 2 changed the printed command's layout, update the examples in `docs/usage/docker-images.rst` and `docs/usage/agents/opencode.rst`, and any README text that shows it. Update `docs/usage/docker-images.rst`'s sentence that nothing appears after the `docker run` command until you press ⌃C: the start marker now appears.
+Say what the markers look like and that `--quiet` silences them, where `docs/usage/configuration.rst` describes `--quiet` and `--dry-run`. On each agent's page, say when the hint appears and when it doesn't, including a run that quits before its first message, and an OpenCode run whose arguments, `extra_args` included, hold anything but `--auto`, `-p` or `--prompt`. Say that a run resuming a session the user named prints none. Say that paddock passes Claude Code a fresh `--session-id`, and OpenCode a fresh `-s`, on such runs, dry runs included. Add the new flags to the example commands on `docs/usage/agents/opencode.rst` and `docs/usage/agents/claude.rst`. If Task 2 changed the printed command's layout, update the examples in `docs/usage/docker-images.rst` and `docs/usage/agents/opencode.rst`, and any README text that shows it. Update `docs/usage/docker-images.rst`'s sentence that nothing appears after the `docker run` command until you press ⌃C: the start marker now appears.
 
 - [ ] **Step 2: Build the docs**
 
@@ -408,7 +435,7 @@ Run `git status` to catch any related unstaged or untracked files, then use the 
 
 ### Task 7: Agent guidance, upstream report and clean-up
 
-Start this task only once the user has reported the results of the README's checks.
+Start this task only once the user has reported the results of the README's checks, Task 5's included if it was kept, and of the terminal test in the notes file, or has said to go ahead without them.
 
 **Files:**
 - Modify: `.agents/skills/e2e-testing/SKILL.md`
@@ -420,7 +447,7 @@ In its "Asserting" section, add: the agent's output in a real run lies between t
 
 - [ ] **Step 2: Hand over the upstream report and the caveats**
 
-Put any OpenCode report Task 1 drafted in the PR description under "Upstream report for OpenCode", for the user to file. If Task 5 kept the time-based rule, say in the PR description that the hint can name another client's session in the same workdir. Put any #124 comment drafted in the notes file in the PR description too, for the user to post. Don't post to GitHub beyond the PR.
+If the terminal test confirmed the hypothesis, put the notes file's OpenCode report in the PR description under "Upstream report for OpenCode", for the user to file. If the test hasn't run, include it too, with the notes file's test command and how to read each result, and say to file the report only if it confirms the cause. If it disproved the hypothesis, say so and leave the report out. Put any #124 comment drafted in the notes file in the PR description too, for the user to post. Don't post to GitHub beyond the PR.
 
 - [ ] **Step 3: Delete the plan and the scratch files**
 
@@ -428,7 +455,7 @@ Run: `git rm -r docs/superpowers/plans/2026-12-18-run-markers-and-resume-hints.m
 
 - [ ] **Step 4: Commit and push**
 
-Run `git status` to catch any related unstaged or untracked files, then use the `creative-commits` skill, `uv run git commit` and `git push`. Then open the PR into `develop`, linking #124 without closing it: Omnigent's hint lands with #125 part 1.
+Run `git status` to catch any related unstaged or untracked files, then use the `creative-commits` skill, `uv run git commit` and `git push`. Then open the PR into `develop`, linking #124 without closing it: the garbled banner isn't fixed, and Omnigent's hint lands with #125 part 1. If a PR for the branch is already open, update its description and mark it ready instead.
 
 ## Intentional Decisions
 
@@ -437,8 +464,8 @@ Run `git status` to catch any related unstaged or untracked files, then use the 
 - The `e2e-testing` skill changes in Task 7, not as pre-work: before Task 3 the markers don't exist, and an executor following the skill earlier would look for lines paddock doesn't print.
 - No separate worktree: the session may push only `claude/zen-wozniak-ua8hzc`.
 - The design doc in `docs/superpowers/specs/` stays: it covers later branches too.
-- A Claude Code dry run prints a fresh `--session-id`, so its output differs on every run. A dry run shows what a real run would execute, and a real run needs the flag. Running the printed command twice reuses one ID; the docs say so (Task 6).
-- The builders return grouped arguments (Task 2) rather than `RunOutput` guessing which docker options take a value.
+- A Claude Code dry run prints a fresh `--session-id`, and an OpenCode one a fresh `-s`, so its output differs on every run. A dry run shows what a real run would execute, and a real run needs the flag. Running the printed command twice reuses one ID; the docs say so (Task 6).
+- If Task 2 is kept, the builders return grouped arguments rather than `RunOutput` guessing which docker options take a value.
 - `FinishedRun.agent_args` has no consumer in this plan; it is there for Omnigent's hook in the #125 part 1 plan, which needs to know whether the user resumed a conversation.
 - The ADR is written in Task 3, not as pre-work: what it records depends on Task 1's findings, which only the user can supply.
 

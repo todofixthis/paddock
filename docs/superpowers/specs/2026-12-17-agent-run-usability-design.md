@@ -7,8 +7,7 @@ setup than OpenCode, except for Databricks routing, which stays an opt-in recipe
 
 Build in this order, one branch and pull request each:
 
-1. #124, OpenCode: markers around the agent's output, clean exit output, and a resume
-   hint.
+1. #124, OpenCode: markers around the agent's output, and a resume hint.
 2. #124, Claude Code and Omnigent: the same resume hint. Ship all three agents' hints in
    one release.
 3. #125, part 1: the `omni` link, a shared Omnigent config, and setup docs.
@@ -24,7 +23,8 @@ Goals:
 
 - Paddock marks where the agent's output starts and ends, for people and for agents
   running end-to-end tests.
-- When an agent exits, its exit banner prints cleanly below paddock's own output.
+- The garbled exit output in #124 has a known cause. The fix is probably OpenCode's to
+  make, not paddock's.
 - After an OpenCode, Claude Code or Omnigent run, the last thing paddock prints is the
   paddock command that resumes the session.
 - `omnigent setup` runs once and applies to every later Omnigent run.
@@ -60,30 +60,20 @@ same way when it creates the server. Paddock writes nothing while the client run
 garbling in #124 is not two writers racing. OpenCode's exit banner draws over lines that
 were already on screen.
 
-The banner overwrote the mount lines, which sit above the row where OpenCode started.
-The working hypothesis is that OpenCode moves the cursor up by a count of lines that
-ignores soft wrapping. The `docker run` line is one logical line that wraps across many
-rows, so that count lands too high. This is unconfirmed.
-
-### Reproduce first
-
-Follow `superpowers:systematic-debugging`. Use the `e2e-testing` skill to get Docker
-working in a cloud session. Run the bundled OpenCode client against its server in a
-pseudo-terminal of a fixed width (with `script` or Python's `pty`), quit it, and capture
-the raw byte stream. Find the escape sequences that move the cursor. Cover a run that
-creates the server and one that reuses it, since only the first prints the server's
-argument list. Then rerun with the argument lists printed one argument per line, to test
-the hypothesis.
+OpenCode prints its banner only when a session is open, straight after it leaves the
+alternate screen, wherever the terminal restores the cursor. Paddock's own output has no
+effect on that: OpenCode moves the cursor by no line count, and splitting the
+`docker run` line changes nothing. The likely cause is that OpenCode saves the cursor a
+second time inside the alternate screen. A terminal that has one save
+slot for both screens, and moves the cursor home on entering the alternate screen, then
+restores the wrong row. tmux and xterm.js keep a slot per screen and print the
+banner correctly. Whether the terminal in #124 behaves that way is unconfirmed.
 
 ### Keep the argument lists
 
-Keep printing both `docker run` argument lists on a normal run. If the reproduction
-confirms that soft wrapping is the trigger, print each list across several lines, one
-option and its value per line, joined by ` \` line continuations, so it still pastes into
-a shell as one command. No printed line is then longer than a typical terminal. Drop
-the argument lists from a normal run only if the reproduction shows that keeping them
-makes the fix much more complex, and say why on #124. If the cause is in OpenCode
-itself, also report it upstream (see "Upstream fixes").
+Keep printing both `docker run` argument lists on a normal run. They don't cause the
+garbling, so how they are laid out is a question of readability alone. Report the
+cursor save upstream once it is confirmed (see "Upstream fixes").
 
 ### Markers
 
@@ -118,14 +108,13 @@ code, which stays the client's.
 A new optional client hook on `BaseAgent`, in `src/paddock/agents/__init__.py`, returns
 the resume arguments or `None`. Each client finds its session its own way:
 
-- **OpenCode** asks its server. Paddock holds the connection and the password, and
-  `OpenCodeServer.is_ready` shows how to call the server over HTTP Basic. The hook picks
-  the session updated most recently after the client started whose directory is the
-  workdir, and returns `["-s", <id>]`. Two clients in one workdir share one server
-  (ADR 019), so more than one session can qualify; then the hook returns `None` rather
-  than guess. Before building this, confirm from the running server's API description
-  that it lists sessions with their directory and update time, and look for anything
-  that ties a session to the client that made it, which would make the hint exact.
+- **OpenCode** takes `-s <id>`, which creates the session under that ID at the first
+  message if it doesn't exist. Paddock generates an ID before the run and passes it.
+  After the run, the hook asks the server for that session, and returns `["-s", <id>]`
+  only if it exists. This names the run's own session even when two clients share one
+  workdir and server (ADR 019). OpenCode rejects `-s` ahead of a subcommand, so paddock
+  adds it only when the user's arguments hold nothing but flags known to belong to the
+  interface.
 - **Claude Code** takes `--session-id <uuid>`, which the 2.1.345 binary accepts. Paddock
   generates a UUID before the run and passes it with that flag. After the run, the hook
   returns `["--resume", <uuid>]` only if Claude Code saved a transcript under that ID:
@@ -343,8 +332,8 @@ upstream after the paddock work above.
 - **Omnigent** rewrites `config.yaml` through a temporary file with a fixed name, so two
   processes writing at once can lose a change. A unique temporary name and a lock would
   make a shared config safe.
-- **OpenCode**: report the exit banner drawing over earlier output, if the reproduction
-  shows the cause is OpenCode's renderer.
+- **OpenCode**: stop saving the cursor inside the alternate screen, if a test in the
+  terminal that showed #124 confirms the cause.
 
 ## What stays with the builder
 
