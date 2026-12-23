@@ -12,7 +12,7 @@ This project is generated from the copier template `todofixthis/cookiecutter-py`
 
 ## Architecture Decision Records
 
-When making significant decisions — choosing between libraries, patterns, tools, or conventions — you **must** write an ADR before implementing the decision. Use the `phx:writing-adrs` skill (from the phx plugin, which `.claude/settings.json` enables) for the format, conventions and tooling: its `adr.py` allocates the number, generates `docs/adr/INDEX.md` and validates the corpus. Where the skill isn't available (outside Claude Code, or the plugin isn't loaded), read the [skill](https://github.com/todofixthis/phx-claude-siat/blob/9.2.0/skills/writing-adrs/SKILL.md) and run the same tool as `phx-adr` (see Commands). Don't hand-edit the index, or add a repo-local ADR script, pre-commit hook or vendored copy of the tool (ADR 019 in todofixthis/cookiecutter-py). ADRs live in `docs/adr/`.
+When making significant decisions — choosing between libraries, patterns, tools, or conventions — you **must** write an ADR before implementing the decision. Use the `phx:writing-adrs` skill (from the phx plugin, which `.claude/settings.json` enables) for the format, conventions and tooling: its `adr.py` allocates the number, generates `docs/adr/INDEX.md` and validates the corpus. Where the skill isn't available (outside Claude Code, or the plugin isn't loaded), read the [skill](https://github.com/todofixthis/phx-claude-siat/blob/9.3.0/skills/writing-adrs/SKILL.md) and run the same tool as `phx-adr` (see Commands). Don't hand-edit the index, or add a repo-local ADR script, pre-commit hook or vendored copy of the tool (ADR 019 in todofixthis/cookiecutter-py). ADRs live in `docs/adr/`.
 
 If you find yourself about to establish a new cross-cutting pattern (something that will affect multiple domains or files, e.g. a testing convention, a shared utility, an error-handling approach), stop and write an ADR first even if the immediate task feels local. A pattern adopted once becomes the template for everything that follows.
 
@@ -55,15 +55,15 @@ The phx plugin's ADR tool, for use where the skill isn't available. Renovate bum
 
 ```bash
 # Scaffold the next ADR
-uvx --from 'git+https://github.com/todofixthis/phx-claude-siat@86f320fb6af2894dafd30cbd1e0dc1cbdb5c4575#subdirectory=skills/writing-adrs' phx-adr new "Title" --summary "…" --scope path/ # 9.2.0
+uvx --from 'git+https://github.com/todofixthis/phx-claude-siat@f49b4450e29e4ec8cef5f09a8e38c12cd4dd8f7d#subdirectory=skills/writing-adrs' phx-adr new "Title" --summary "…" --scope path/ # 9.3.0
 # List the decisions binding a path, before changing it
-uvx --from 'git+https://github.com/todofixthis/phx-claude-siat@86f320fb6af2894dafd30cbd1e0dc1cbdb5c4575#subdirectory=skills/writing-adrs' phx-adr for path/to/file # 9.2.0
+uvx --from 'git+https://github.com/todofixthis/phx-claude-siat@f49b4450e29e4ec8cef5f09a8e38c12cd4dd8f7d#subdirectory=skills/writing-adrs' phx-adr for path/to/file # 9.3.0
 # Mark an ADR superseded
-uvx --from 'git+https://github.com/todofixthis/phx-claude-siat@86f320fb6af2894dafd30cbd1e0dc1cbdb5c4575#subdirectory=skills/writing-adrs' phx-adr supersede OLD --by NEW # 9.2.0
+uvx --from 'git+https://github.com/todofixthis/phx-claude-siat@f49b4450e29e4ec8cef5f09a8e38c12cd4dd8f7d#subdirectory=skills/writing-adrs' phx-adr supersede OLD --by NEW # 9.3.0
 # Regenerate docs/adr/INDEX.md
-uvx --from 'git+https://github.com/todofixthis/phx-claude-siat@86f320fb6af2894dafd30cbd1e0dc1cbdb5c4575#subdirectory=skills/writing-adrs' phx-adr index # 9.2.0
+uvx --from 'git+https://github.com/todofixthis/phx-claude-siat@f49b4450e29e4ec8cef5f09a8e38c12cd4dd8f7d#subdirectory=skills/writing-adrs' phx-adr index # 9.3.0
 # Validate, as CI does
-uvx --from 'git+https://github.com/todofixthis/phx-claude-siat@86f320fb6af2894dafd30cbd1e0dc1cbdb5c4575#subdirectory=skills/writing-adrs' phx-adr check # 9.2.0
+uvx --from 'git+https://github.com/todofixthis/phx-claude-siat@f49b4450e29e4ec8cef5f09a8e38c12cd4dd8f7d#subdirectory=skills/writing-adrs' phx-adr check # 9.3.0
 ```
 
 If CI reports a stale index the session's own tool can't reproduce, the installed plugin (which tracks phx-claude-siat's `main`) and the pinned release differ. Compare the two versions: if the installed one is newer, merge Renovate's pending bump, or bump by hand: each pin to the release's commit, and its comment and the skill link above to the release's version. The commit is the `refs/tags/<version>^{}` line of `git ls-remote --tags https://github.com/todofixthis/phx-claude-siat`, not the tag object above it. Otherwise update the plugin.
@@ -124,8 +124,21 @@ State lives only on the maintainer's machine (`infra/github/terraform.tfstate`, 
 
 Use the `using-git-worktrees` skill; it creates worktrees via the native `EnterWorktree` tool under `.claude/worktrees/` (gitignored). Don't hand-roll `git worktree add` when the native tool is available. Keep `.claude/` a real directory (only `.claude/skills` and `.claude/rules` are symlinks, into `.agents/`) — the native tool refuses to run if `.claude` itself is a symlink.
 
-After creating a worktree, install its pre-commit hook (see the autohooks activate command in Commands). A fresh worktree has no per-worktree hooks directory, so create it first:
+In every worktree, git runs the pre-commit hook from the main checkout's `.git/hooks`. If none is installed there, a commit in a worktree runs no checks at all. After creating a worktree, install the hook in the main checkout, as one Bash call:
 
 ```bash
-mkdir -p "$(git rev-parse --git-dir)/hooks"
+cd <worktree> &&
+main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')" &&
+(cd "$main" && uv run autohooks activate --mode=pythonpath)
+```
+
+`autohooks activate` runs in the main checkout, the one exception to the `cd <worktree> &&` rule in Commands: activated in the worktree, it installs a hook git never runs. `uv run` there syncs the main checkout's venv if it has none. If autohooks reports the hook as outdated, run `autohooks activate --force` in the main checkout too, never in a worktree.
+
+autohooks also looks for its hook in the worktree's own git dir, `.git/worktrees/<name>/hooks`, and crashes if the hook isn't there. So copy the hook there, as one Bash call. Git never runs the copy; it only satisfies autohooks' check, so re-copy it whenever the main checkout's hook changes.
+
+```bash
+cd <worktree> &&
+{ test "$(git rev-parse --path-format=absolute --git-dir)" != "$(git rev-parse --path-format=absolute --git-common-dir)" || { echo "not a linked worktree: cd into the worktree first" >&2; false; }; } &&
+mkdir -p "$(git rev-parse --git-dir)/hooks" &&
+cp "$(git rev-parse --git-common-dir)/hooks/pre-commit" "$(git rev-parse --git-dir)/hooks/pre-commit"
 ```

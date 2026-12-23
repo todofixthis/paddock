@@ -132,7 +132,7 @@ class BaseAgent(ABC):
 
     def get_run_args(self, agent_args: Sequence[str]) -> list[str]:
         """
-        Arguments this client adds to its own command for one run (ADR 028).
+        Arguments this client adds to its own command for one run (ADR 029).
 
         Called once per run that has no replacement command, dry runs
         included, as the client's command is built. Placed after any
@@ -151,7 +151,7 @@ class BaseAgent(ABC):
 
     def get_resume_args(self, run: FinishedRun) -> list[str] | None:
         """
-        Arguments that resume the session this client's run used (ADR 028).
+        Arguments that resume the session this client's run used (ADR 029).
 
         Called once after a real run's client exits; never on a dry run, or
         after a run whose command was replaced. Paddock prints them after

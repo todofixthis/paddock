@@ -29,3 +29,5 @@ The agent-server work built most of what a sidecar needs:
 - How to enforce that the paddock container cannot reach the sidecar's admin port — iptables rules inside the sidecar, or Docker network policy?
 - Should the proxy be opt-in per-project (config flag) or always-on?
 - Certificate handling for HTTPS interception (MITM CA, trust injection into the paddock container).
+  - Since 2.1.347, Claude Code refuses a trusted root or intermediate certificate that isn't marked as a certificate authority (`basicConstraints` `CA:TRUE`) or whose key usage limits it to another purpose. A generated interception CA needs `CA:TRUE` and a key usage that allows certificate signing, or Claude Code in the paddock container rejects the connections Squid intercepts.
+  - From 5 Jan 2027, Claude Code sends some requests to paths under `/v1/messages/` for every paid subscription behind a proxy or custom CA (2.1.352), so a policy file that allows Anthropic's API by path must allow those too.

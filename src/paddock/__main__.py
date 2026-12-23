@@ -231,7 +231,7 @@ def _resume_args(agent: BaseAgent, finished: FinishedRun) -> list[str] | None:
     """Ask the client for the arguments that resume its run's session.
 
     Clients come from entry points, so a third party's hook may raise; that
-    costs the hint, never the client's exit code (ADR 028).
+    costs the hint, never the client's exit code (ADR 029).
 
     Args:
         agent: The client that ran.

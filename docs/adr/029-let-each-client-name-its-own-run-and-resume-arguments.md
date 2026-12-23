@@ -6,7 +6,7 @@ summary: Each client names its own run arguments and resume arguments through tw
 revisit-when: A client needs a fact only paddock holds, beyond what FinishedRun carries; an agent prints, or can be told to print, paddock's whole resume command, paddock's own arguments included; Claude Code stops honouring --session-id; Claude Code rejects --session-id ahead of a subcommand; Claude Code documents CLAUDE_CODE_RESUME_HINT_COMMAND; Claude Code stops saving a transcript as ~/.claude/projects/*/<id>.jsonl; a transcript Claude Code saves in the container is hidden from the host user; a client needs its run arguments placed somewhere other than before extra_args.
 ---
 
-# 028: Let Each Client Name Its Own Run and Resume Arguments
+# 029: Let Each Client Name Its Own Run and Resume Arguments
 
 ## Context
 

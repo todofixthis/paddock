@@ -35,7 +35,7 @@ class RunOutput:
 
     @staticmethod
     def resume_hint(paddock_args: Sequence[str], resume_args: Sequence[str]) -> None:
-        """Log the paddock command that resumes the client's session (ADR 028).
+        """Log the paddock command that resumes the client's session (ADR 029).
 
         The user's arguments after ``--`` are left out, since they may hold a
         one-off prompt.
@@ -44,7 +44,7 @@ class RunOutput:
         its own hint above paddock's exit marker: Claude Code prints
         ``claude --resume <id>``, which resumes on the host, outside the
         container. Paddock found no way to suppress that line or to make it
-        print paddock's command; ADR 028's Option 5 says why.
+        print paddock's command; ADR 029's Option 5 says why.
 
         Args:
             paddock_args: The user's arguments before the first ``--`` or the

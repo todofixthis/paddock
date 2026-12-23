@@ -244,7 +244,7 @@ installs Python (via the deadsnakes PPA), Node.js and its agent.
      - ``none``
      - ``claude``, or ``none`` for the image without an agent
    * - ``CLAUDE_CODE_VERSION``
-     - ``2.1.345``
+     - ``2.1.352``
      - Claude Code version, for ``AGENT=claude``
    * - ``NODE_VERSION``
      - ``26``
@@ -265,7 +265,7 @@ says:
      - Default
      - Description
    * - ``OPENCODE_VERSION``
-     - ``2.5.1``
+     - ``2.6.4``
      - OpenCode version
 
 ``omnigent-claude.Dockerfile`` takes ``UBUNTU_VERSION``,
@@ -280,7 +280,7 @@ Claude Code and Omnigent whatever ``AGENT`` says:
      - Default
      - Description
    * - ``OMNIGENT_VERSION``
-     - ``0.25.0``
+     - ``0.26.0``
      - Omnigent version
 
 Build an image manually:
