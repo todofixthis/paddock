@@ -63,10 +63,12 @@ then the client's:
 ::
 
    docker run -d --name paddock-server-opencode --network paddock-server-opencode … -p 127.0.0.1::4096 -e OPENCODE_DISABLE_AUTOUPDATE=1 -e OPENCODE_PASSWORD -e PADDOCK_SERVER_SECRET -v /home/alice/code:/home/alice/code:rw -v paddock-server-opencode-data:/root/.local/share/opencode:rw -v paddock-server-opencode-state:/root/.local/state/opencode:rw paddock-opencode:latest opencode serve --hostname 0.0.0.0 --port 4096
-   docker run --rm -it --name paddock-widgets-opencode --workdir=/home/alice/code/widgets -v /home/alice/code/widgets:/home/alice/code/widgets:rw -v paddock-client-opencode-state:/root/.local/state/opencode:rw --network paddock-server-opencode -e OPENCODE_DISABLE_AUTOUPDATE=1 -e OPENCODE_PASSWORD paddock-opencode:latest opencode --server http://paddock-server-opencode:4096
+   docker run --rm -it --name paddock-widgets-opencode --workdir=/home/alice/code/widgets -v /home/alice/code/widgets:/home/alice/code/widgets:rw -v paddock-client-opencode-state:/root/.local/state/opencode:rw --network paddock-server-opencode -e OPENCODE_DISABLE_AUTOUPDATE=1 -e OPENCODE_PASSWORD paddock-opencode:latest opencode --server http://paddock-server-opencode:4096 -s ses_<new ID>
 
 A variable printed without a value, such as ``OPENCODE_PASSWORD``, is a secret paddock
-passes through the environment so that it appears in no command.
+passes through the environment so that it appears in no command. ``-s`` gives the run a
+:ref:`session of its own <usage/agents/opencode:Resuming a session>`, with a different ID
+each time.
 
 The first real run prints the server's command, waits up to 30 seconds for the server to
 answer, logs ``Server: opencode (http://127.0.0.1:<port>)``, then opens OpenCode's
@@ -250,6 +252,29 @@ Sharing has three further costs:
   So the way back to the host's OpenCode is: stop the server, take the files back, then
   run ``opencode``.
 
+Resuming a session
+------------------
+
+paddock starts the client with ``-s`` and a new session ID when it can, dry runs
+included. When you quit, paddock prints the command that resumes that session, ending in
+``-- -s ses_<ID>``; see :ref:`Markers and the resume hint <usage/configuration:Markers
+and the resume hint>`.
+
+paddock prints no hint in these cases:
+
+- **You quit before your first message.** OpenCode creates the session at the first
+  message, so there is none to resume.
+- **You passed any argument other than** ``--auto``, ``-p`` **or** ``--prompt``. paddock
+  then adds no ``-s``, because OpenCode rejects ``-s`` before a subcommand such as
+  ``session list``. Arguments in ``extra_args`` count too, so ``extra_args =
+  ["--continue"]`` turns the hint off for every run. If a prompt starts with ``-``,
+  write it as ``--prompt=<prompt>`` to keep the hint.
+- **You named the session yourself**, with ``-s`` or ``--continue``. The same rule covers
+  this case, and so a run started from paddock's own hint. To resume that session again,
+  use the same command.
+- **The server doesn't confirm the session.** paddock asks it once the client exits, and
+  prints no hint if the server has stopped or is slow to answer.
+
 The client's image
 ------------------
 
@@ -311,7 +336,8 @@ Arguments and commands
 ----------------------
 
 Arguments for every run go under ``[agents.opencode]``, and one-off arguments after
-``--``. Both follow the ``--server`` flag paddock adds:
+``--``. Both follow the flags paddock adds, ``--server`` and, on some runs, :ref:`-s
+<usage/agents/opencode:Resuming a session>`:
 
 .. code:: toml
 
@@ -321,7 +347,9 @@ Arguments for every run go under ``[agents.opencode]``, and one-off arguments af
 ``paddock`` then runs ``opencode --server http://paddock-server-opencode:4096
 --continue``. Without that setting, ``paddock -- session list`` runs ``opencode --server
 http://paddock-server-opencode:4096 session list``. Pass a prompt with OpenCode's own
-flag, ``paddock -- --prompt "fix it"``: OpenCode takes a bare argument as a directory.
+flag: ``paddock -- --prompt "fix it"`` runs ``opencode --server
+http://paddock-server-opencode:4096 -s ses_<new ID> --prompt "fix it"``. OpenCode takes a
+bare argument as a directory.
 See :ref:`agents.\<name>.extra_args <usage-configuration-agentsnameextra_args>` for how
 sources combine.
 
