@@ -265,7 +265,7 @@ says:
      - Default
      - Description
    * - ``OPENCODE_VERSION``
-     - ``2.6.4``
+     - ``2.6.7``
      - OpenCode version
 
 ``omnigent-claude.Dockerfile`` takes ``UBUNTU_VERSION``,
