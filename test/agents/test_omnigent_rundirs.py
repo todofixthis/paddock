@@ -1,8 +1,10 @@
 import gc
 import json
 import os
+import re
 import stat
 import subprocess
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -11,7 +13,11 @@ import pytest
 from pytest_mock import MockerFixture
 
 from paddock.agents.omnigent.api import Login
-from paddock.agents.omnigent.rundirs import DockerMountCheck, RunDirectories
+from paddock.agents.omnigent.rundirs import (
+    DockerMountCheck,
+    HostIdentity,
+    RunDirectories,
+)
 from paddock.config.errors import PaddockEnvironmentError
 
 # The URL a client in a container is given for the server.
@@ -354,3 +360,153 @@ def test_write_token_keeps_the_file_private_and_the_rest_alone(
     assert stat.S_IMODE((tmp_path / "auth_tokens.json").stat().st_mode) == 0o600
     assert sorted(p.name for p in tmp_path.iterdir()) == ["auth_tokens.json", "host_id"]
     assert (tmp_path / "host_id").read_text() == "kept"
+
+
+# A host ID in the form Omnigent and paddock store it.
+HOST_ID = "a1b2c3d4e5f67890abcdef1234567890"
+
+
+@pytest.fixture
+def run_dir(tmp_path: Path) -> Path:
+    """The run directory ``runs/1``, which exists and is empty."""
+    directory = tmp_path / "runs" / "1"
+    directory.mkdir(parents=True)
+    return directory
+
+
+def _identity_file(run_dir: Path) -> Path:
+    """Where paddock keeps a run directory's identity: beside it."""
+    return run_dir.parent / f"{run_dir.name}.host.json"
+
+
+def _write_config(run_dir: Path, host_id: str) -> None:
+    """Give a run directory the ``config.yaml`` an older run's client wrote."""
+    (run_dir / "config.yaml").write_text(f"host:\n  host_id: {host_id}\n  name: old\n")
+
+
+@pytest.mark.usefixtures("open_umask")
+def test_identity_is_created_once_and_read_back(run_dir: Path) -> None:
+    """A run directory keeps one identity, in a private file it does not hold."""
+    identity = RunDirectories.identity(run_dir)
+    assert RunDirectories.identity(run_dir) == identity
+    assert re.fullmatch(r"[0-9a-f]{32}", identity.host_id)
+    assert identity.name == "paddock-1"
+    assert stat.S_IMODE(_identity_file(run_dir).stat().st_mode) == 0o600
+    assert list(run_dir.iterdir()) == []
+
+
+def test_identity_differs_between_run_directories(run_dir: Path) -> None:
+    """Two run directories are two hosts, each named after its directory."""
+    other = run_dir.with_name("2")
+    other.mkdir()
+    first, second = RunDirectories.identity(run_dir), RunDirectories.identity(other)
+    assert first.host_id != second.host_id
+    assert (first.name, second.name) == ("paddock-1", "paddock-2")
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        HOST_ID,
+        f"'{HOST_ID}'",
+        f'"{HOST_ID}"',
+        str(uuid.UUID(HOST_ID)),
+        f"host_{HOST_ID}",
+        HOST_ID.upper(),
+    ],
+    ids=["plain", "single-quoted", "double-quoted", "dashed", "prefixed", "upper-case"],
+)
+def test_identity_keeps_the_host_id_of_an_existing_config(
+    run_dir: Path, written: str
+) -> None:
+    """A directory already registered as a host keeps that ID, in its bare form."""
+    _write_config(run_dir, written)
+    assert RunDirectories.identity(run_dir) == HostIdentity(HOST_ID, "paddock-1")
+
+
+def test_identity_finds_the_host_id_among_other_settings(run_dir: Path) -> None:
+    """Other blocks, comments and blank lines around ``host_id`` do not hide it."""
+    (run_dir / "config.yaml").write_text(
+        "# mine\nauth:\n  host_id: 00000000000000000000000000000000\n"
+        "host:  # this machine\n  browser:\n    mode: x\n\n# note\n"
+        f"  host_id: {HOST_ID}  # keep"
+    )
+    assert RunDirectories.identity(run_dir).host_id == HOST_ID
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        b"host: {}\n",
+        b"host:\n  host_id: my-laptop\n",
+        f"host:\n  name: old\nhost_id: {HOST_ID}\n".encode(),
+        f"host:\n  name: old\nother:\n  host_id: {HOST_ID}\n".encode(),
+        f"host:\n  host_id: {HOST_ID}\n  name: \xff\n".encode("latin-1"),
+        None,
+    ],
+    ids=[
+        "empty",
+        "empty-block",
+        "not-a-uuid",
+        "top-level",
+        "another-block",
+        "invalid-utf-8",
+        "a-directory",
+    ],
+)
+def test_identity_ignores_a_config_it_cannot_read(
+    run_dir: Path, content: bytes | None
+) -> None:
+    """A config that yields no host ID, or cannot be read, gives a new one."""
+    config = run_dir / "config.yaml"
+    if content is None:
+        config.mkdir()
+    else:
+        config.write_bytes(content)
+    identity = RunDirectories.identity(run_dir)
+    assert re.fullmatch(r"[0-9a-f]{32}", identity.host_id)
+    assert identity.host_id != HOST_ID
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"{", b"[]", b'{"host_id": "zz", "name": "x"}', b'{"host_id": 1}', b"\xff"],
+    ids=["half-written", "a-list", "not-a-uuid", "not-a-string", "invalid-utf-8"],
+)
+def test_identity_rebuilds_a_corrupt_file(run_dir: Path, content: bytes) -> None:
+    """A damaged identity file is replaced by a valid one, which then holds."""
+    _identity_file(run_dir).write_bytes(content)
+    identity = RunDirectories.identity(run_dir)
+    assert re.fullmatch(r"[0-9a-f]{32}", identity.host_id)
+    assert json.loads(_identity_file(run_dir).read_text()) == {
+        "host_id": identity.host_id,
+        "name": "paddock-1",
+    }
+
+
+def test_identity_file_wins_over_the_config(run_dir: Path) -> None:
+    """Once paddock has an identity, a client's own config does not change it."""
+    identity = RunDirectories.identity(run_dir)
+    _write_config(run_dir, HOST_ID)
+    assert RunDirectories.identity(run_dir) == identity
+
+
+def test_identity_name_follows_the_directory_not_the_file(run_dir: Path) -> None:
+    """A name edited in the file is put back, and the host ID is kept."""
+    _identity_file(run_dir).write_text(
+        json.dumps({"host_id": HOST_ID, "name": "other"})
+    )
+    assert RunDirectories.identity(run_dir) == HostIdentity(HOST_ID, "paddock-1")
+    assert json.loads(_identity_file(run_dir).read_text())["name"] == "paddock-1"
+
+
+@pytest.mark.usefixtures("open_umask")
+def test_shared_config_is_one_private_directory(tmp_path: Path) -> None:
+    """Every instance names the same directory, 0700 under any umask."""
+    shared = RunDirectories(tmp_path, _never_mounted).shared_config()
+    assert shared == tmp_path / "config"
+    assert stat.S_IMODE(shared.stat().st_mode) == 0o700
+    (shared / "config.yaml").write_text("kept")
+    assert RunDirectories(tmp_path, _never_mounted).shared_config() == shared
+    assert (shared / "config.yaml").read_text() == "kept"

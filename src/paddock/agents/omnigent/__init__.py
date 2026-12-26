@@ -1,4 +1,4 @@
-"""The Omnigent client and its server (ADR 027)."""
+"""The Omnigent client and its server (ADRs 027 and 030)."""
 
 import os
 import time
@@ -9,7 +9,11 @@ from paddock.agents import BaseAgent
 from paddock.agents.http import LoopbackClient
 from paddock.agents.omnigent.account import OmnigentAccount
 from paddock.agents.omnigent.api import OmnigentApi
-from paddock.agents.omnigent.rundirs import DockerMountCheck, RunDirectories
+from paddock.agents.omnigent.rundirs import (
+    DockerMountCheck,
+    HostIdentity,
+    RunDirectories,
+)
 from paddock.agents.servers import BaseServer, Secret, ServerConnection
 from paddock.agents.state import HostState
 from paddock.config.errors import PaddockEnvironmentError
@@ -26,6 +30,10 @@ OMNIGENT_ADMIN_USERNAME = "paddock-admin"
 # ``CLAUDE_CONFIG_DIR`` points.
 CLAUDE_CONFIG_DIR = "/root/.claude"
 
+# Where a client's container has the setup config every client shares, and
+# so where the variable of the same name points.
+OMNIGENT_CONFIG_HOME = "/root/.omnigent-config"
+
 
 class OmnigentClaudeAgent(BaseAgent):
     """Omnigent's client running Claude Code as its harness (ADR 027).
@@ -34,6 +42,9 @@ class OmnigentClaudeAgent(BaseAgent):
     process the agent starts. It logs in to the server as the one shared
     ``paddock`` account, with a token :meth:`prepare_run` writes on the
     host: ``omnigent claude`` takes that credential from a file only.
+
+    Every client shares the config ``omnigent setup`` writes, and each is
+    an Omnigent host of its own, named by its run directory (ADR 030).
     """
 
     AGENT_KEY = "omnigent-claude"
@@ -55,6 +66,8 @@ class OmnigentClaudeAgent(BaseAgent):
         # Each holds the lock on a run directory this client was given,
         # and is kept so that the lock lasts until paddock exits.
         self._run_directories: list[RunDirectories] = []
+        # The Omnigent host this run is; ``None`` until ``prepare_run``.
+        self._identity: HostIdentity | None = None
 
     def get_command(self) -> list[str]:
         """Name the harness too, so that ``--server`` follows it.
@@ -84,24 +97,36 @@ class OmnigentClaudeAgent(BaseAgent):
         return ["--server", connection.container_url]
 
     def get_server_env(self, connection: ServerConnection) -> dict[str, str | Secret]:
-        """Point Claude Code at the config volume and stop update checks.
+        """Point the client at its config and name the host it is.
+
+        The keyring is off so that Omnigent keeps its secrets in the shared
+        config directory. The host's ID and name are left out until
+        :meth:`prepare_run` has chosen them, as on a dry run: they go
+        together, since Omnigent refuses to start with one alone.
 
         Nothing here is secret: the client's credential for the server is
         the token file, and the admin password never reaches a client.
         """
-        return {
+        environment: dict[str, str | Secret] = {
             "CLAUDE_CONFIG_DIR": CLAUDE_CONFIG_DIR,
+            "OMNIGENT_CONFIG_HOME": OMNIGENT_CONFIG_HOME,
+            "OMNIGENT_DISABLE_KEYRING": "1",
             "OMNIGENT_NO_UPDATE_CHECK": "1",
         }
+        if self._identity is not None:
+            environment["OMNIGENT_HOST_ID"] = self._identity.host_id
+            environment["OMNIGENT_HOST_NAME"] = self._identity.name
+        return environment
 
     def prepare_run(
         self, connection: ServerConnection, workdir: Path
     ) -> dict[str, VolumeSpec]:
-        """Log in as the shared account and give the run its own directory.
+        """Log in as the shared account and give the run its directories.
 
         The login may create the account or reset its password through
-        the admin, whose password is the connection's secret. The run
-        directory holds the token file and nothing else of paddock's.
+        the admin, whose password is the connection's secret. Of paddock's
+        files, the run directory holds only the token file, and the shared
+        config directory none.
 
         Args:
             connection: The Omnigent server's address and secret.
@@ -109,7 +134,8 @@ class OmnigentClaudeAgent(BaseAgent):
                 every project shares one account.
 
         Returns:
-            The run directory, mounted at the client's ``~/.omnigent``.
+            The run directory, mounted at the client's ``~/.omnigent``,
+            then the config directory every client shares.
 
         Raises:
             PaddockEnvironmentError: If the server refuses paddock, gives
@@ -139,11 +165,19 @@ class OmnigentClaudeAgent(BaseAgent):
         login = account.login()
         run_directories = RunDirectories(state_dir, self._is_real_path_mounted)
         self._run_directories.append(run_directories)
-        run_dir = run_directories.take().resolve()
+        directory = run_directories.take()
+        # The path before it is resolved: where ``runs/1`` is a symbolic
+        # link, the identity is still that of ``runs/1``.
+        self._identity = RunDirectories.identity(directory)
+        run_dir = directory.resolve()
         RunDirectories.write_token(
             run_dir, connection.container_url, login, time.time()
         )
-        return {str(run_dir): VolumeSpec("/root/.omnigent", "rw")}
+        shared_config = run_directories.shared_config().resolve()
+        return {
+            str(run_dir): VolumeSpec("/root/.omnigent", "rw"),
+            str(shared_config): VolumeSpec(OMNIGENT_CONFIG_HOME, "rw"),
+        }
 
     def _is_real_path_mounted(self, directory: Path) -> bool:
         """Ask the mounted-check about a directory under its real path.

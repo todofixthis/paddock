@@ -179,7 +179,8 @@ def _prepare_run(
     """Let a paired client prepare the host for this run (ADR 027).
 
     A dry run prepares nothing, since the client may call its server and
-    write to the host, and so cannot show the mounts a real run would add.
+    write to the host, and so cannot show the mounts and the environment a
+    real run would add.
 
     Args:
         agent: The chosen client.
@@ -198,10 +199,11 @@ def _prepare_run(
         return {}
     if not dry_run:
         return agent.prepare_run(connection, workdir)
-    # A client that inherits the hook adds no mounts, so nothing is missing.
+    # A client that inherits the hook prepares nothing, so nothing is missing.
     if type(agent).prepare_run is not BaseAgent.prepare_run:
         logger.info(
-            "Dry run: skipped the client's run preparation; its mounts are not shown"
+            "Dry run: skipped the client's run preparation; its mounts and per-run "
+            "environment are not shown"
         )
     return {}
 

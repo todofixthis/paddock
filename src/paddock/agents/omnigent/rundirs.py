@@ -1,8 +1,11 @@
 import fcntl
 import itertools
 import json
+import re
 import subprocess
+import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
@@ -105,6 +108,20 @@ class DockerMountCheck:
         )
 
 
+@dataclass(frozen=True)
+class HostIdentity:
+    """The Omnigent host a run directory's client registers as (ADR 030).
+
+    Args:
+        host_id: The ID the server keys the host by: a UUID as 32
+            lower-case hex characters.
+        name: The name the server's web interface shows.
+    """
+
+    host_id: str
+    name: str
+
+
 class RunDirectories:
     """The reusable host directories Omnigent clients mount (ADR 027).
 
@@ -118,7 +135,20 @@ class RunDirectories:
     released when the object is closed or dropped, and when the process
     exits, so the caller must keep the object alive for as long as the
     client runs.
+
+    Beside ``runs`` is ``config``, the one directory every client mounts
+    for Omnigent's setup (ADR 030).
     """
+
+    # The ``host_id`` in the top-level ``host:`` block of Omnigent's
+    # ``config.yaml``, quoted or not. Every line between the two is
+    # indented, blank or a comment, so the block has not ended.
+    _CONFIG_HOST_ID = re.compile(
+        r"""^host:[ \t]*(?:\#.*)?\n
+            (?:(?:[ \t\#].*)?\n)*?
+            [ \t]+host_id:[ \t]*["']?([^\s"'\#]+)""",
+        re.MULTILINE | re.VERBOSE,
+    )
 
     def __init__(
         self, state_dir: Path, is_mounted: Callable[[Path], bool] | None = None
@@ -126,10 +156,12 @@ class RunDirectories:
         """Initialises the directories.
 
         Args:
-            state_dir: The directory to keep ``runs`` in, which exists.
+            state_dir: The directory to keep ``runs`` and ``config`` in,
+                which exists.
             is_mounted: Says whether a running container mounts a
                 directory. Defaults to asking Docker.
         """
+        self._config = state_dir / "config"
         self._runs = state_dir / "runs"
         self._is_mounted = is_mounted or DockerMountCheck()
         # The open lock file of each directory taken, which holds its lock.
@@ -171,6 +203,46 @@ class RunDirectories:
             lock.close()
         self._locks.clear()
 
+    def shared_config(self) -> Path:
+        """Return the directory that holds every client's setup, creating it.
+
+        It is never locked: every client mounts it at once.
+        """
+        self._config.mkdir(mode=0o700, exist_ok=True)
+        return self._config
+
+    @staticmethod
+    def identity(run_dir: Path) -> HostIdentity:
+        """Return the host a run directory's client is, creating it once.
+
+        The identity is kept in ``<n>.host.json`` beside the directory,
+        like the lock file, so that a client cannot change it. A
+        directory whose client has registered under an ID of its own, in
+        its ``config.yaml``, keeps that ID, since the server cannot
+        delete a host.
+
+        Args:
+            run_dir: The directory as :meth:`take` returned it. The path
+                a symbolic link resolves to would give another file and
+                another name.
+
+        Returns:
+            The identity, whose name always follows the directory's. The
+            file is rewritten where it does not hold exactly that.
+        """
+        path = run_dir.with_name(f"{run_dir.name}.host.json")
+        stored = RunDirectories._stored_identity(path)
+        host_id = (
+            RunDirectories._bare_host_id(stored.get("host_id"))
+            or RunDirectories._config_host_id(run_dir / "config.yaml")
+            or uuid.uuid4().hex
+        )
+        identity = HostIdentity(host_id=host_id, name=f"paddock-{run_dir.name}")
+        content = {"host_id": identity.host_id, "name": identity.name}
+        if stored != content:
+            HostState.write_private(path, json.dumps(content))
+        return identity
+
     @staticmethod
     def write_token(run_dir: Path, url: str, login: Login, now: float) -> None:
         """Write Omnigent's token file for one server into a run directory.
@@ -198,6 +270,49 @@ class RunDirectories:
         HostState.write_private(
             run_dir / "auth_tokens.json", json.dumps({url.rstrip("/"): entry})
         )
+
+    @staticmethod
+    def _stored_identity(path: Path) -> dict[str, object]:
+        """Return an identity file's content; empty if missing or damaged.
+
+        Any other failure to read it escapes: a new ID in its place would
+        add a host to the server, which cannot delete one.
+        """
+        try:
+            stored = json.loads(path.read_text(encoding="utf-8"))
+        # ``ValueError`` covers both invalid JSON and invalid UTF-8.
+        except (FileNotFoundError, ValueError):
+            return {}
+        return stored if isinstance(stored, dict) else {}
+
+    @staticmethod
+    def _config_host_id(config: Path) -> str | None:
+        """Return the host ID in a client's own ``config.yaml``, if any.
+
+        A regular expression reads it because paddock has no YAML parser,
+        and one field of a file Omnigent writes in one layout is no reason
+        to add one. A file it cannot find an ID in, or that cannot be read
+        at all, such as one a container's root owns, costs an extra host
+        on the server, never the run.
+        """
+        try:
+            text = config.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
+        match = RunDirectories._CONFIG_HOST_ID.search(text)
+        return RunDirectories._bare_host_id(match[1]) if match else None
+
+    @staticmethod
+    def _bare_host_id(value: object) -> str | None:
+        """Return a host ID as 32 lower-case hex characters, or ``None``.
+
+        Omnigent also accepts the dashed form and an old ``host_`` prefix,
+        so an ID it wrote or was given may be in either.
+        """
+        if not isinstance(value, str):
+            return None
+        bare = value.replace("-", "").removeprefix("host_").lower()
+        return bare if re.fullmatch(r"[0-9a-f]{32}", bare) else None
 
     @staticmethod
     def _lock(directory: Path) -> IO[str] | None:

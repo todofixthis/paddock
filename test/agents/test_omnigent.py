@@ -1,7 +1,9 @@
 import json
 import re
+import stat
 import subprocess
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -13,6 +15,7 @@ from paddock.agents.omnigent import (
     OmnigentClaudeAgent,
     OmnigentServer,
 )
+from paddock.agents.omnigent.rundirs import RunDirectories
 from paddock.agents.pairing import AgentPairing
 from paddock.agents.servers import ServerConnection, server_registry
 from paddock.cli import parse_args
@@ -61,6 +64,19 @@ def state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     state_home = tmp_path / "state"
     monkeypatch.setenv("XDG_STATE_HOME", str(state_home))
     return state_home / "paddock" / "omnigent"
+
+
+def _host_path(mounts: Mapping[str, VolumeSpec], container_path: str) -> str:
+    """The host path mounted at a container path."""
+    (host_path,) = (
+        host for host, spec in mounts.items() if spec.container_path == container_path
+    )
+    return host_path
+
+
+def _run_directory(mounts: Mapping[str, VolumeSpec]) -> str:
+    """The host path of the run directory among a client's mounts."""
+    return _host_path(mounts, "/root/.omnigent")
 
 
 def _files_under(directory: Path) -> str:
@@ -177,6 +193,8 @@ def test_client_env_points_claude_at_the_volume_and_stops_update_checks() -> Non
     connection = _connection("http://127.0.0.1:8000")
     assert OmnigentClaudeAgent().get_server_env(connection) == {
         "CLAUDE_CONFIG_DIR": "/root/.claude",
+        "OMNIGENT_CONFIG_HOME": "/root/.omnigent-config",
+        "OMNIGENT_DISABLE_KEYRING": "1",
         "OMNIGENT_NO_UPDATE_CHECK": "1",
     }
 
@@ -189,7 +207,12 @@ def test_prepare_run_mounts_a_run_directory_holding_the_token(
     client = OmnigentClaudeAgent(is_mounted=_never_mounted)
     mounts = client.prepare_run(_connection(omnigent.url), tmp_path)
     run_dir = (state_dir / "runs" / "1").resolve()
-    assert mounts == {str(run_dir): VolumeSpec("/root/.omnigent", "rw")}
+    assert mounts == {
+        str(run_dir): VolumeSpec("/root/.omnigent", "rw"),
+        str((state_dir / "config").resolve()): VolumeSpec(
+            "/root/.omnigent-config", "rw"
+        ),
+    }
     tokens = json.loads((run_dir / "auth_tokens.json").read_text())
     assert list(tokens) == [CONTAINER_URL]
     entry = tokens[CONTAINER_URL]
@@ -212,18 +235,19 @@ def test_prepare_run_creates_the_account_through_the_admin(
     assert stored["password"] == omnigent.accounts["paddock"]["password"]
 
 
-def test_prepare_run_puts_no_password_in_the_mounted_directory(
+def test_prepare_run_puts_no_password_in_the_mounted_directories(
     omnigent: OmnigentFake, state_dir: Path, tmp_path: Path
 ) -> None:
-    """A client's mount holds neither the admin's password nor the account's."""
+    """A client's mounts hold neither the admin's password nor the account's."""
     client = OmnigentClaudeAgent(is_mounted=_never_mounted)
-    (mounted,) = client.prepare_run(_connection(omnigent.url), tmp_path)
+    mounts = client.prepare_run(_connection(omnigent.url), tmp_path)
+    assert len(mounts) == 2
     account_password = omnigent.accounts["paddock"]["password"]
-    content = _files_under(Path(mounted))
+    content = "\n".join(_files_under(Path(mounted)) for mounted in mounts)
     assert "auth_tokens.json" in content
     assert ADMIN_PASSWORD not in content
     assert account_password not in content
-    # The account's password is on the host all the same, outside the mount.
+    # The account's password is on the host all the same, outside the mounts.
     assert account_password in _files_under(state_dir)
 
 
@@ -249,8 +273,8 @@ def test_a_second_client_gets_a_different_directory(
     connection = _connection(omnigent.url)
     first = OmnigentClaudeAgent(is_mounted=_never_mounted)
     second = OmnigentClaudeAgent(is_mounted=_never_mounted)
-    (first_dir,) = first.prepare_run(connection, tmp_path)
-    (second_dir,) = second.prepare_run(connection, tmp_path)
+    first_dir = _run_directory(first.prepare_run(connection, tmp_path))
+    second_dir = _run_directory(second.prepare_run(connection, tmp_path))
     assert Path(first_dir).name == "1"
     assert Path(second_dir).name == "2"
     # Both logged in as the one account, which was created once.
@@ -263,7 +287,7 @@ def test_prepare_run_skips_a_directory_a_container_has_mounted(
     """A directory the mounted-check reports in use is passed over."""
     mounted = _MountedCheck((state_dir / "runs" / "1").resolve())
     client = OmnigentClaudeAgent(is_mounted=mounted)
-    (run_dir,) = client.prepare_run(_connection(omnigent.url), tmp_path)
+    run_dir = _run_directory(client.prepare_run(_connection(omnigent.url), tmp_path))
     assert Path(run_dir).name == "2"
 
 
@@ -277,7 +301,7 @@ def test_the_mounted_check_is_asked_about_the_path_that_is_mounted(
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "link"))
     mounted = _MountedCheck()
     client = OmnigentClaudeAgent(is_mounted=mounted)
-    (run_dir,) = client.prepare_run(_connection(omnigent.url), tmp_path)
+    run_dir = _run_directory(client.prepare_run(_connection(omnigent.url), tmp_path))
     real_run_dir = real_home.resolve() / "paddock" / "omnigent" / "runs" / "1"
     assert run_dir == str(real_run_dir)
     assert mounted.asked == [real_run_dir]
@@ -293,10 +317,84 @@ def test_a_symlinked_run_directory_is_checked_and_mounted_by_its_target(
     (state_dir / "runs" / "1").symlink_to(target)
     mounted = _MountedCheck()
     client = OmnigentClaudeAgent(is_mounted=mounted)
-    (run_dir,) = client.prepare_run(_connection(omnigent.url), tmp_path)
+    run_dir = _run_directory(client.prepare_run(_connection(omnigent.url), tmp_path))
     assert run_dir == str(target)
     assert mounted.asked == [target]
     assert (target / "auth_tokens.json").is_file()
+
+
+def test_prepare_run_names_the_identity_file_beside_a_symlinked_run_directory(
+    omnigent: OmnigentFake, state_dir: Path, tmp_path: Path
+) -> None:
+    """A symlinked ``runs/1`` is still host ``paddock-1``, whatever it points to."""
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (state_dir / "runs").mkdir(parents=True)
+    (state_dir / "runs" / "1").symlink_to(target)
+    client = OmnigentClaudeAgent(is_mounted=_never_mounted)
+    connection = _connection(omnigent.url)
+    client.prepare_run(connection, tmp_path)
+    environment = client.get_server_env(connection)
+    assert environment["OMNIGENT_HOST_NAME"] == "paddock-1"
+    stored = json.loads((state_dir / "runs" / "1.host.json").read_text())
+    assert stored["host_id"] == environment["OMNIGENT_HOST_ID"]
+    assert not (tmp_path / "elsewhere.host.json").exists()
+
+
+def test_prepare_run_mounts_the_shared_config(
+    omnigent: OmnigentFake, state_dir: Path, tmp_path: Path
+) -> None:
+    """The config every run shares is a private directory mounted after the run's."""
+    client = OmnigentClaudeAgent(is_mounted=_never_mounted)
+    mounts = client.prepare_run(_connection(omnigent.url), tmp_path)
+    shared = (state_dir / "config").resolve()
+    assert list(mounts.items())[1] == (
+        str(shared),
+        VolumeSpec("/root/.omnigent-config", "rw"),
+    )
+    assert stat.S_IMODE(shared.stat().st_mode) == 0o700
+
+
+def test_two_prepared_clients_share_the_config_and_differ_in_identity(
+    omnigent: OmnigentFake, state_dir: Path, tmp_path: Path
+) -> None:
+    """Clients running at once read one setup and register as separate hosts."""
+    connection = _connection(omnigent.url)
+    first = OmnigentClaudeAgent(is_mounted=_never_mounted)
+    second = OmnigentClaudeAgent(is_mounted=_never_mounted)
+    first_mounts = first.prepare_run(connection, tmp_path)
+    second_mounts = second.prepare_run(connection, tmp_path)
+    shared = "/root/.omnigent-config"
+    assert _host_path(first_mounts, shared) == _host_path(second_mounts, shared)
+    assert _run_directory(first_mounts) != _run_directory(second_mounts)
+    assert (
+        first.get_server_env(connection)["OMNIGENT_HOST_ID"]
+        != second.get_server_env(connection)["OMNIGENT_HOST_ID"]
+    )
+
+
+def test_server_env_names_both_identity_variables_after_prepare(
+    omnigent: OmnigentFake, state_dir: Path, tmp_path: Path
+) -> None:
+    """Omnigent refuses one variable alone, so the run's ID and name go together."""
+    client = OmnigentClaudeAgent(is_mounted=_never_mounted)
+    connection = _connection(omnigent.url)
+    client.prepare_run(connection, tmp_path)
+    identity = RunDirectories.identity(state_dir / "runs" / "1")
+    environment = client.get_server_env(connection)
+    assert environment["OMNIGENT_HOST_ID"] == identity.host_id
+    assert environment["OMNIGENT_HOST_NAME"] == identity.name
+
+
+def test_server_env_names_no_identity_before_prepare() -> None:
+    """A dry run, which prepares nothing, gets neither identity variable."""
+    environment = OmnigentClaudeAgent().get_server_env(
+        _connection("http://127.0.0.1:8000")
+    )
+    assert "OMNIGENT_HOST_ID" not in environment
+    assert "OMNIGENT_HOST_NAME" not in environment
+    assert environment["OMNIGENT_CONFIG_HOME"] == "/root/.omnigent-config"
+    assert environment["OMNIGENT_DISABLE_KEYRING"] == "1"
 
 
 def test_prepare_run_stops_when_the_server_refuses_the_admin(
@@ -327,7 +425,9 @@ def test_the_default_mounted_check_asks_docker(
             subprocess.CompletedProcess([], 0, stdout="", stderr=""),
         ],
     )
-    (run_dir,) = OmnigentClaudeAgent().prepare_run(_connection(omnigent.url), tmp_path)
+    run_dir = _run_directory(
+        OmnigentClaudeAgent().prepare_run(_connection(omnigent.url), tmp_path)
+    )
     assert run_dir == str(first.with_name("2"))
 
 
