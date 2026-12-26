@@ -5,11 +5,12 @@ import subprocess
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pytest_mock import MockerFixture
 
-from paddock.agents import agent_registry
+from paddock.agents import FinishedRun, agent_registry
 from paddock.agents.omnigent import (
     OMNIGENT_ADMIN_USERNAME,
     OmnigentClaudeAgent,
@@ -543,3 +544,239 @@ def test_prepare_run_reports_a_file_error_that_has_no_reason_of_its_own(
         "[agent.server] paddock cannot use its state directory under "
         f"{state_dir.parent.parent}: the-error-in-full"
     )
+
+
+# Conversation IDs, in the server's form.
+SESSION_A = "a" * 32
+SESSION_B = "b" * 32
+
+# When each run whose hint is tested started. The server's times are whole
+# seconds, so the fraction must not rule out a conversation of that second.
+STARTED_AT = 1_798_320_629.75
+
+
+@pytest.fixture
+def prepared(
+    omnigent: OmnigentFake, state_dir: Path, tmp_path: Path
+) -> OmnigentClaudeAgent:
+    """A client whose ``prepare_run`` succeeded against the fake server."""
+    client = OmnigentClaudeAgent(is_mounted=_never_mounted)
+    client.prepare_run(_connection(omnigent.url), tmp_path)
+    return client
+
+
+def _finished_run(url: str, *agent_args: str) -> FinishedRun:
+    """A finished run with these arguments, paired with a server at ``url``."""
+    return FinishedRun(
+        agent_args=agent_args,
+        connection=_connection(url),
+        started_at=STARTED_AT,
+        workdir=Path("/a-project"),
+    )
+
+
+def _host_id(client: OmnigentClaudeAgent) -> str:
+    """The host ID a prepared client's run has."""
+    environment = client.get_server_env(_connection("http://127.0.0.1:1"))
+    return str(environment["OMNIGENT_HOST_ID"])
+
+
+def _session_row(
+    session_id: str,
+    host_id: str | None,
+    created_at: int = int(STARTED_AT),
+    **more: Any,
+) -> dict[str, Any]:
+    """A conversation as the server lists it."""
+    return {"id": session_id, "host_id": host_id, "created_at": created_at, **more}
+
+
+def test_resume_args_name_the_run_s_new_session(
+    omnigent: OmnigentFake, prepared: OmnigentClaudeAgent
+) -> None:
+    """The one conversation created on this host in the run's first second is named."""
+    omnigent.sessions = [_session_row(SESSION_A, _host_id(prepared))]
+    grants = list(omnigent.refresh_grants)
+    run = _finished_run(omnigent.url, "--verbose")
+    assert prepared.get_resume_args(run) == ["--resume", SESSION_A]
+    # The hook's login is used once, so it leaves no grant on the server.
+    assert omnigent.refresh_grants == grants
+
+
+@pytest.mark.parametrize("row_kind", ["another host", "no host", "older"])
+def test_resume_args_ignore_other_hosts_and_older_sessions(
+    omnigent: OmnigentFake, prepared: OmnigentClaudeAgent, row_kind: str
+) -> None:
+    """Alone on the server, a conversation that is not this run's gets no hint."""
+    rows = {
+        "another host": _session_row(SESSION_A, "f" * 32),
+        "no host": _session_row(SESSION_A, None),
+        "older": _session_row(SESSION_A, _host_id(prepared), int(STARTED_AT) - 1),
+    }
+    omnigent.sessions = [rows[row_kind]]
+    assert prepared.get_resume_args(_finished_run(omnigent.url)) is None
+
+
+def test_resume_args_name_nothing_when_two_sessions_match(
+    omnigent: OmnigentFake, prepared: OmnigentClaudeAgent
+) -> None:
+    """With two new conversations on this host, no hint beats a guess."""
+    omnigent.sessions = [
+        _session_row(SESSION_A, _host_id(prepared)),
+        _session_row(SESSION_B, _host_id(prepared), int(STARTED_AT) + 60),
+    ]
+    assert prepared.get_resume_args(_finished_run(omnigent.url)) is None
+
+
+def test_resume_args_name_the_session_that_replaced_a_cleared_one(
+    omnigent: OmnigentFake, prepared: OmnigentClaudeAgent
+) -> None:
+    """After ``/clear`` the hint names the conversation the user ended in."""
+    host_id = _host_id(prepared)
+    labels = {"omnigent.claude_native.bridge_id": "bridge-1-cleared"}
+    omnigent.sessions = [
+        _session_row(SESSION_A, host_id, labels=labels),
+        _session_row(SESSION_B, host_id, int(STARTED_AT) + 60),
+    ]
+    run = _finished_run(omnigent.url)
+    assert prepared.get_resume_args(run) == ["--resume", SESSION_B]
+
+
+@pytest.mark.parametrize(
+    "agent_args",
+    [
+        ["--resume", SESSION_A],
+        ["--resume=" + SESSION_A],
+        ["-r", SESSION_A],
+        ["--session", SESSION_A],
+        ["--session=" + SESSION_A],
+        ["--verbose", "--resume", SESSION_A, "a prompt"],
+    ],
+)
+def test_resume_args_repeat_a_session_the_user_named(
+    omnigent: OmnigentFake, prepared: OmnigentClaudeAgent, agent_args: list[str]
+) -> None:
+    """A named conversation is hinted again, though old, elsewhere and cleared."""
+    labels = {"omnigent.claude_native.bridge_id": "bridge-1-cleared"}
+    omnigent.sessions = [
+        _session_row(SESSION_A, "f" * 32, 1, labels=labels),
+        _session_row(SESSION_B, _host_id(prepared)),
+    ]
+    run = _finished_run(omnigent.url, *agent_args)
+    assert prepared.get_resume_args(run) == ["--resume", SESSION_A]
+
+
+def test_resume_args_name_nothing_for_an_unknown_named_session(
+    omnigent: OmnigentFake, prepared: OmnigentClaudeAgent
+) -> None:
+    """An ID the server lacks gets no hint, nor does this host's new conversation."""
+    omnigent.sessions = [_session_row(SESSION_B, _host_id(prepared))]
+    run = _finished_run(omnigent.url, "--resume", SESSION_A)
+    assert prepared.get_resume_args(run) is None
+
+
+@pytest.mark.parametrize(
+    "agent_args",
+    [
+        ["--resume"],
+        ["-r", "--verbose"],
+        ["-r" + SESSION_A],
+        ["-r=" + SESSION_A],
+        ["--resume="],
+        ["--resume=", SESSION_A],
+        ["--resume", ""],
+        ["--resume", "--", SESSION_A],
+        ["--resume", SESSION_A, "-r", SESSION_B],
+        ["--session", SESSION_A, "--resume", SESSION_B],
+    ],
+)
+def test_resume_args_name_nothing_for_the_picker_or_two_flags(
+    omnigent: OmnigentFake, prepared: OmnigentClaudeAgent, agent_args: list[str]
+) -> None:
+    """A resume flag that names no one conversation gets no hint and no lookup."""
+    omnigent.sessions = [
+        _session_row(SESSION_A, _host_id(prepared)),
+        _session_row(SESSION_B, "f" * 32),
+    ]
+    before = omnigent.paths()
+    run = _finished_run(omnigent.url, *agent_args)
+    assert prepared.get_resume_args(run) is None
+    assert omnigent.paths() == before
+
+
+def test_resume_args_ignore_flags_after_a_bare_double_dash(
+    omnigent: OmnigentFake, prepared: OmnigentClaudeAgent
+) -> None:
+    """A flag Omnigent hands to Claude Code does not name the run's conversation."""
+    omnigent.sessions = [
+        _session_row(SESSION_A, _host_id(prepared)),
+        _session_row(SESSION_B, "f" * 32),
+    ]
+    run = _finished_run(omnigent.url, "--", "--resume", SESSION_B)
+    assert prepared.get_resume_args(run) == ["--resume", SESSION_A]
+
+
+@pytest.mark.usefixtures("state_dir")
+def test_resume_args_name_nothing_without_a_prepared_run(
+    omnigent: OmnigentFake,
+) -> None:
+    """A client that never prepared a run has no host to look for, and asks nothing."""
+    omnigent.sessions = [_session_row(SESSION_A, None)]
+    client = OmnigentClaudeAgent(is_mounted=_never_mounted)
+    assert client.get_resume_args(_finished_run(omnigent.url)) is None
+    assert omnigent.paths() == []
+
+
+def test_resume_args_name_nothing_without_a_connection(
+    prepared: OmnigentClaudeAgent,
+) -> None:
+    """A run that was not paired with a server has none to ask."""
+    run = FinishedRun(
+        agent_args=(), connection=None, started_at=STARTED_AT, workdir=Path("/a")
+    )
+    assert prepared.get_resume_args(run) is None
+
+
+@pytest.mark.usefixtures("state_dir")
+def test_resume_args_name_nothing_when_the_server_is_gone(tmp_path: Path) -> None:
+    """A server that stopped during the run costs the hint, and raises nothing."""
+    client = OmnigentClaudeAgent(is_mounted=_never_mounted)
+    with OmnigentFake(ADMIN_USERNAME, ADMIN_PASSWORD).running() as server:
+        client.prepare_run(_connection(server.url), tmp_path)
+        url = server.url
+    assert client.get_resume_args(_finished_run(url)) is None
+
+
+def test_resume_args_name_nothing_when_the_reply_is_the_wrong_shape(
+    omnigent: OmnigentFake, prepared: OmnigentClaudeAgent
+) -> None:
+    """A list paddock does not understand costs the hint, and raises nothing."""
+    omnigent.replies["GET /v1/sessions"] = {"data": [{"id": SESSION_A}]}
+    assert prepared.get_resume_args(_finished_run(omnigent.url)) is None
+
+
+def test_resume_args_name_nothing_when_the_password_file_cannot_be_read(
+    omnigent: OmnigentFake, prepared: OmnigentClaudeAgent, state_dir: Path
+) -> None:
+    """A file error on paddock's own state costs the hint, and raises nothing."""
+    omnigent.sessions = [_session_row(SESSION_A, _host_id(prepared))]
+    # A directory cannot be read as a file, by root either.
+    (state_dir / "account.json").unlink()
+    (state_dir / "account.json").mkdir()
+    assert prepared.get_resume_args(_finished_run(omnigent.url)) is None
+
+
+def test_resume_args_name_nothing_when_the_login_is_refused(
+    omnigent: OmnigentFake, prepared: OmnigentClaudeAgent
+) -> None:
+    """A refused password costs the hint, never the reset that signs clients out."""
+    omnigent.sessions = [_session_row(SESSION_A, _host_id(prepared))]
+    omnigent.accounts["paddock"]["password"] = "changed-by-something-else"
+    invites_minted = omnigent.invites_minted
+    before = len(omnigent.requests)
+    assert prepared.get_resume_args(_finished_run(omnigent.url)) is None
+    [request] = omnigent.requests[before:]
+    assert request["path"] == "/auth/login"
+    assert request["body"]["username"] == "paddock"
+    assert omnigent.resets == []
+    assert omnigent.invites_minted == invites_minted

@@ -1,4 +1,4 @@
-"""An in-memory stand-in for the Omnigent server's account routes.
+"""An in-memory stand-in for the Omnigent server's account and session routes.
 
 It answers with the statuses and reply shapes of omnigent 0.23.0's
 ``server/routes/accounts_auth.py``: an account's id is its username, a
@@ -6,12 +6,17 @@ login is refused with 401 whether the user is unknown or the password is
 wrong, a taken name is 409 without spending the invite, and an admin
 route without an admin's token is 403. ``GET /health`` answers 200 to
 anyone, as the real server's does.
+
+The session routes answer as omnigent 0.26.0's do: ``GET /v1/sessions``
+lists conversations newest first, ``GET /v1/sessions/<id>`` gives one or
+a 404, and both refuse a caller without a valid token with 401.
 """
 
 import json
 import secrets
 import threading
 import time
+import urllib.parse
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -44,7 +49,10 @@ class OmnigentFake(ThreadingHTTPServer):
         self.refresh_grants: list[str] = []
         # Usernames whose password was reset, in order.
         self.resets: list[str] = []
-        # One entry per request received.
+        # The conversations, as the rows the session routes answer with.
+        self.sessions: list[dict[str, Any]] = []
+        # One entry per request received. ``path`` is without the query
+        # string, which ``query`` holds.
         self.requests: list[dict[str, Any]] = []
         # ``"METHOD /path"`` to a status to answer with instead, and to a
         # reply body to send with a 200 instead of the route's own.
@@ -100,14 +108,16 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         raw = self.rfile.read(length)
         body = json.loads(raw) if raw else None
-        route = f"{self.command} {self.path}"
+        path, _, query = self.path.partition("?")
+        route = f"{self.command} {path}"
         with self.server.lock:
             self.server.requests.append(
                 {
                     "body": body,
                     "headers": dict(self.headers),
                     "method": self.command,
-                    "path": self.path,
+                    "path": path,
+                    "query": query,
                 }
             )
             if route in self.server.failures:
@@ -115,7 +125,7 @@ class _Handler(BaseHTTPRequestHandler):
             elif route in self.server.replies:
                 status, reply = 200, self.server.replies[route]
             else:
-                status, reply = self._route(route, body)
+                status, reply = self._route(route, path, body)
         payload = json.dumps(reply).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -123,7 +133,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    def _route(self, route: str, body: Any) -> tuple[int, Any]:
+    def _route(self, route: str, path: str, body: Any) -> tuple[int, Any]:
         if route == "GET /health":
             return 200, {"status": "ok"}
         if route == "POST /auth/login":
@@ -136,9 +146,13 @@ class _Handler(BaseHTTPRequestHandler):
             return self._register(body)
         if route == "GET /auth/users":
             return self._users()
-        parts = self.path.split("/")
+        if route == "GET /v1/sessions":
+            return self._list_sessions()
+        parts = path.split("/")
         if route.startswith("POST /auth/users/") and parts[4:] == ["reset"]:
             return self._reset(parts[3])
+        if route.startswith("GET /v1/sessions/") and len(parts) == 4:
+            return self._get_session(urllib.parse.unquote(parts[3]))
         return 404, {"detail": "Not Found"}
 
     def _caller(self) -> str | None:
@@ -240,6 +254,22 @@ class _Handler(BaseHTTPRequestHandler):
         for token in [t for t, u in self.server.tokens.items() if u == username]:
             del self.server.tokens[token]
         return 200, {"id": username, "new_password": new_password}
+
+    def _list_sessions(self) -> tuple[int, Any]:
+        if self._caller() is None:
+            return 401, {"error": "not authenticated"}
+        newest_first = sorted(
+            self.server.sessions, key=lambda row: row["created_at"], reverse=True
+        )
+        return 200, {"object": "list", "data": newest_first, "has_more": False}
+
+    def _get_session(self, session_id: str) -> tuple[int, Any]:
+        if self._caller() is None:
+            return 401, {"error": "not authenticated"}
+        for row in self.server.sessions:
+            if row["id"] == session_id:
+                return 200, row
+        return 404, {"error": "not found"}
 
     def log_message(self, format: str, *args: object) -> None:
         """Keep the fake's access log out of the test output."""

@@ -72,21 +72,38 @@ class OmnigentAccount:
             OSError: If the password file cannot be read or replaced.
                 Nothing on the server has changed.
         """
-        login = self._login_with_stored_password()
+        login = self.login_with_stored_password()
         if login is not None:
             return login
         with self._locked():
-            login = self._login_with_stored_password()
+            login = self.login_with_stored_password()
             if login is not None:
                 return login
             return self._login_through_admin()
 
-    def _login_with_stored_password(self) -> Login | None:
-        """Log in with the password on file, if there is one that works."""
+    def login_with_stored_password(self, *, issue_refresh: bool = True) -> Login | None:
+        """Log in with the password on file, if there is one that works.
+
+        Unlike :meth:`login`, it never uses the admin, and so changes
+        nothing on the server when the login is refused.
+
+        Args:
+            issue_refresh: Whether to ask for a refresh token; see
+                :meth:`OmnigentApi.login`.
+
+        Returns:
+            The login, or ``None`` if no password is stored or the server
+            refuses the one that is.
+
+        Raises:
+            PaddockEnvironmentError: If the server gives an answer other
+                than a login or a refusal, or gives none.
+            OSError: If the password file exists and cannot be read.
+        """
         password = self._read_password()
         if password is None:
             return None
-        return self._api.login(self.USERNAME, password)
+        return self._api.login(self.USERNAME, password, issue_refresh=issue_refresh)
 
     def _login_through_admin(self) -> Login:
         """Create the account or reset its password, store it, and log in."""

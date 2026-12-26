@@ -25,8 +25,21 @@ class Login:
     refresh_token: str | None = field(repr=False)
 
 
+@dataclass(frozen=True)
+class Session:
+    """One conversation on the Omnigent server."""
+
+    id: str
+    # The host its client runs on. ``None`` for one no host runs.
+    host_id: str | None
+    # Unix time, in whole seconds, by the server's clock.
+    created_at: int
+    # Whether Claude Code's ``/clear`` replaced it with a new conversation.
+    cleared: bool
+
+
 class OmnigentApi:
-    """The account routes of an Omnigent server, called from the host.
+    """The account and session routes of an Omnigent server, called from the host.
 
     A status a method does not name as an answer raises
     ``PaddockEnvironmentError`` with the route and the status only: never
@@ -36,6 +49,11 @@ class OmnigentApi:
 
     # Seconds one request may take.
     TIMEOUT = 10.0
+
+    # The label tying a conversation to its Claude Code, and how the value
+    # ends once ``/clear`` has moved that Claude Code to a new conversation.
+    BRIDGE_LABEL = "omnigent.claude_native.bridge_id"
+    CLEARED_SUFFIX = "-cleared"
 
     def __init__(self, base_url: str) -> None:
         """Initialises the API.
@@ -192,6 +210,77 @@ class OmnigentApi:
         self._expect_ok(route, status)
         new_password: str = self._field(route, reply, "new_password", str)
         return new_password
+
+    def list_sessions(self, token: str) -> list[Session]:
+        """List the account's newest thousand conversations.
+
+        Args:
+            token: The account's login token.
+
+        Returns:
+            The conversations, newest first.
+
+        Raises:
+            PaddockEnvironmentError: On any status but 200, a reply of the
+                wrong shape, or no answer.
+        """
+        route = "GET /v1/sessions"
+        query = "limit=1000&order=desc&sort_by=created_at"
+        status, reply = self._client.request(
+            "GET",
+            f"{self._base_url}/v1/sessions?{query}",
+            headers=self._bearer(token),
+        )
+        self._expect_ok(route, status)
+        rows = self._field(route, reply, "data", list)
+        return [self._session(route, row) for row in rows]
+
+    def get_session(self, token: str, session_id: str) -> Session | None:
+        """Look one conversation up by its ID.
+
+        Args:
+            token: The account's login token.
+            session_id: The ID, which may be anything a user typed.
+
+        Returns:
+            The conversation, or ``None`` if the server has none by that
+            ID (404).
+
+        Raises:
+            PaddockEnvironmentError: On any other status, a reply of the
+                wrong shape, or no answer.
+        """
+        route = "GET /v1/sessions/<id>"
+        # Unless told otherwise, the server sends the whole transcript.
+        query = (
+            "include_items=false&include_liveness=false"
+            "&include_live_status=false&include_usage=false"
+        )
+        status, reply = self._client.request(
+            "GET",
+            f"{self._base_url}/v1/sessions/"
+            f"{urllib.parse.quote(session_id, safe='')}?{query}",
+            headers=self._bearer(token),
+        )
+        if status == 404:
+            return None
+        self._expect_ok(route, status)
+        return self._session(route, reply)
+
+    @classmethod
+    def _session(cls, route: str, row: Any) -> Session:
+        """Read one conversation from a reply, raising unless it is one."""
+        session_id = cls._field(route, row, "id", str)
+        host_id = row.get("host_id")
+        labels = row.get("labels") or {}
+        if not isinstance(host_id, str | None) or not isinstance(labels, dict):
+            raise cls._unexpected_reply(route)
+        return Session(
+            id=session_id,
+            host_id=host_id,
+            created_at=cls._field(route, row, "created_at", int),
+            cleared=str(labels.get(cls.BRIDGE_LABEL)).endswith(cls.CLEARED_SUFFIX),
+        )
 
     @staticmethod
     def _bearer(token: str) -> dict[str, str]:

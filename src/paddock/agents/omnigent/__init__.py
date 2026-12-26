@@ -2,10 +2,10 @@
 
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from paddock.agents import BaseAgent
+from paddock.agents import BaseAgent, FinishedRun
 from paddock.agents.http import LoopbackClient
 from paddock.agents.omnigent.account import OmnigentAccount
 from paddock.agents.omnigent.api import OmnigentApi
@@ -33,6 +33,11 @@ CLAUDE_CONFIG_DIR = "/root/.claude"
 # Where a client's container has the setup config every client shares, and
 # so where the variable of the same name points.
 OMNIGENT_CONFIG_HOME = "/root/.omnigent-config"
+
+# ``omnigent claude``'s flags that name the conversation to resume. Only the
+# long ones take a value after ``=``: Omnigent reads ``-r=<id>`` as ``=<id>``.
+_RESUME_FLAGS = frozenset({"--resume", "--session", "-r"})
+_RESUME_FLAG_PREFIXES = ("--resume=", "--session=")
 
 
 class OmnigentClaudeAgent(BaseAgent):
@@ -157,13 +162,8 @@ class OmnigentClaudeAgent(BaseAgent):
         # one the mounted-check asks about: it compares a container's
         # binds with the directory by exact spelling only.
         state_dir = HostState.directory(self.STATE_NAME, os.environ).resolve()
-        account = OmnigentAccount(
-            OmnigentApi(connection.host_url),
-            state_dir,
-            OMNIGENT_ADMIN_USERNAME,
-            connection.secret,
-        )
-        login = account.login()
+        api = OmnigentApi(connection.host_url)
+        login = self._account(api, state_dir, connection).login()
         run_directories = RunDirectories(state_dir, self._is_real_path_mounted)
         self._run_directories.append(run_directories)
         directory = run_directories.take()
@@ -179,6 +179,119 @@ class OmnigentClaudeAgent(BaseAgent):
             str(run_dir): VolumeSpec("/root/.omnigent", "rw"),
             str(shared_config): VolumeSpec(OMNIGENT_CONFIG_HOME, "rw"),
         }
+
+    @staticmethod
+    def _account(
+        api: OmnigentApi, state_dir: Path, connection: ServerConnection
+    ) -> OmnigentAccount:
+        """The shared account on the server a run is connected to."""
+        return OmnigentAccount(
+            api, state_dir, OMNIGENT_ADMIN_USERNAME, connection.secret
+        )
+
+    def get_resume_args(self, run: FinishedRun) -> list[str] | None:
+        """Name the conversation the run used, by asking the server (ADR 030).
+
+        ``omnigent claude`` takes no ID chosen before the run. So where the
+        user's arguments name no conversation, the run's is the only one
+        created on its host since it started.
+
+        Args:
+            run: The finished run.
+
+        Returns:
+            ``["--resume", <conversation ID>]``, or ``None`` when no one
+            conversation can be named, or the server or paddock's state
+            directory cannot be used.
+        """
+        if self._identity is None or run.connection is None:
+            return None
+        named_ids = self._find_named_sessions(run.agent_args)
+        if named_ids and (len(named_ids) > 1 or not named_ids[0]):
+            return None
+        try:
+            session_id = self._find_session_id(
+                run.connection,
+                named_ids[0] if named_ids else None,
+                self._identity.host_id,
+                # The server's times are whole seconds.
+                int(run.started_at),
+            )
+        except (PaddockEnvironmentError, OSError):
+            return None
+        return None if session_id is None else ["--resume", session_id]
+
+    @staticmethod
+    def _find_named_sessions(agent_args: Sequence[str]) -> list[str]:
+        """List the value of each resume flag Omnigent itself would read.
+
+        Args:
+            agent_args: The configured ``extra_args`` and the user's own
+                arguments. Omnigent hands those after a bare ``--`` to
+                Claude Code, so they are not read.
+
+        Returns:
+            One value per flag, unchecked, and empty for a flag without
+            one, which opens Omnigent's picker.
+        """
+        named_ids: list[str] = []
+        own_args = list(agent_args)
+        if "--" in own_args:
+            own_args = own_args[: own_args.index("--")]
+        for arg, next_arg in zip(own_args, [*own_args, ""][1:], strict=True):
+            if arg in _RESUME_FLAGS:
+                named_ids.append("" if next_arg.startswith("-") else next_arg)
+            elif arg.startswith(_RESUME_FLAG_PREFIXES):
+                named_ids.append(arg.partition("=")[2])
+            elif arg.startswith("-r"):
+                # Text attached to ``-r`` is left unread, as if no value.
+                named_ids.append("")
+        return named_ids
+
+    def _find_session_id(
+        self,
+        connection: ServerConnection,
+        named_id: str | None,
+        host_id: str,
+        started_at: int,
+    ) -> str | None:
+        """Ask the server for the ID of the conversation a run used.
+
+        It logs in afresh, since the run's own token may have expired, and
+        with the stored password only: a repair through the admin would
+        sign out every running client, which no hint is worth.
+
+        Args:
+            connection: The run's server.
+            named_id: The ID the user's arguments name, if they do.
+            host_id: The run's host.
+            started_at: The Unix time, in whole seconds, the run started.
+
+        Returns:
+            The ID, or ``None`` when the login is refused, the server lacks
+            the named conversation, or not exactly one is the run's.
+
+        Raises:
+            PaddockEnvironmentError: If the server gives no usable answer.
+            OSError: If paddock's state directory cannot be used.
+        """
+        api = OmnigentApi(connection.host_url)
+        state_dir = HostState.directory(self.STATE_NAME, os.environ)
+        account = self._account(api, state_dir, connection)
+        login = account.login_with_stored_password(issue_refresh=False)
+        if login is None:
+            return None
+        if named_id is not None:
+            session = api.get_session(login.token, named_id)
+            return None if session is None else session.id
+        new_ids = [
+            session.id
+            for session in api.list_sessions(login.token)
+            if session.host_id == host_id
+            and session.created_at >= started_at
+            and not session.cleared
+        ]
+        return new_ids[0] if len(new_ids) == 1 else None
 
     def _is_real_path_mounted(self, directory: Path) -> bool:
         """Ask the mounted-check about a directory under its real path.
