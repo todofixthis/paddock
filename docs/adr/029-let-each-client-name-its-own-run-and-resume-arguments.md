@@ -219,7 +219,8 @@ answer.
   arguments, so it cannot pick the original run's directory. The Omnigent branch (#125
   part 1) must settle this, possibly by passing the agent arguments to `prepare_run`;
   this ADR neither sanctions nor forbids that. [ADR 030][] settles it: a conversation may
-  be resumed from any run directory, and `prepare_run` doesn't get the agent arguments.
+  be resumed from any run directory, so `prepare_run` doesn't get the agent arguments to
+  choose one.
 - [`BaseAgent`][] gains `get_run_args` and `get_resume_args`, and the agents package
   gains `FinishedRun`.
 
