@@ -48,7 +48,7 @@ def test_get_volumes_always_mounts_claude_dir(tmp_path: Path) -> None:
 def _write_transcript(home: Path, session_id: str) -> None:
     """Save an empty transcript where Claude Code keeps one for a project."""
     project_dir = home / ".claude" / "projects" / "-some-project"
-    project_dir.mkdir(parents=True)
+    project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / f"{session_id}.jsonl").write_text("{}\n")
 
 
@@ -67,6 +67,10 @@ def _finished_run(tmp_path: Path) -> FinishedRun:
         ["-w"],
         ["-v"],
         ["--verbose", "fix it"],
+        # Only a lower-case word in first place can be a subcommand.
+        ["fix this bug"],
+        ["Fix"],
+        ["--verbose", "rm"],
     ],
 )
 def test_run_args_pass_a_fresh_session_id(user_args: list[str]) -> None:
@@ -97,6 +101,45 @@ def test_run_args_add_nothing_when_the_user_chose_a_session(
 ) -> None:
     """A session flag in either form means get_run_args returns []."""
     assert ClaudeAgent().get_run_args(user_args) == []
+
+
+@pytest.mark.parametrize(
+    "user_args",
+    [
+        ["attach", SESSION_ID],
+        ["kill", SESSION_ID],
+        ["logs", SESSION_ID],
+        ["respawn", SESSION_ID],
+        ["rm", SESSION_ID],
+        ["stop", SESSION_ID],
+        ["mcp", "list"],
+        ["remote-control"],
+        ["hi"],
+        ["hi", "--resume", SESSION_ID],
+        ["--background", "hi"],
+        ["--bg", "hi"],
+        ["--bg=hi"],
+        ["--cloud"],
+        ["--cloud", "hi"],
+        ["--cloud=hi"],
+        ["--environment", "ccpool_1"],
+        ["--environment=ccpool_1"],
+        ["--bg", "--resume", SESSION_ID],
+        ["--resume", SESSION_ID, "--cloud"],
+        ["--environment=ccpool_1", f"--resume={SESSION_ID}"],
+    ],
+)
+def test_run_args_add_nothing_where_no_generated_id_can_go(
+    tmp_path: Path, user_args: list[str]
+) -> None:
+    """A leading bare word or a flag that bars an ID gives [] and no hint."""
+    agent = ClaudeAgent()
+    earlier_id = agent.get_run_args([])[1]
+    _write_transcript(tmp_path, earlier_id)
+    _write_transcript(tmp_path, SESSION_ID)
+
+    assert agent.get_run_args(user_args) == []
+    assert agent.get_resume_args(_finished_run(tmp_path)) is None
 
 
 def test_resume_args_name_the_session_once_its_transcript_exists(
@@ -166,13 +209,17 @@ def test_resume_args_repeat_a_session_id_the_user_passed(
         ["-cp", "hi"],
         ["-pc", "hi"],
         ["-cp", "--resume", SESSION_ID],
+        # Read as ``-r`` though it is ``-n refactor``, which costs the hint.
+        ["-nrefactor"],
     ],
 )
 def test_resume_args_are_none_when_the_users_session_is_unclear(
     tmp_path: Path, user_args: list[str]
 ) -> None:
-    """Arguments not naming one session outright give no hint."""
+    """Arguments not naming one session outright clear any stored ID."""
     agent = ClaudeAgent()
+    earlier_id = agent.get_run_args([])[1]
+    _write_transcript(tmp_path, earlier_id)
     _write_transcript(tmp_path, SESSION_ID)
 
     assert agent.get_run_args(user_args) == []

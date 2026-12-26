@@ -26,6 +26,18 @@ _SESSION_FLAGS = frozenset(
 # ``--session-id`` beside either flag.
 _SHORT_SESSION_FLAG_PATTERN = re.compile(r"-[A-Za-z]*[cr]")
 
+# Flags no generated ID can go beside: Claude Code exits when ``--environment``
+# meets ``--session-id``, ``--bg`` ignores the ID and chooses its own, and
+# ``--cloud`` runs the session in the cloud, not in paddock's container.
+_NO_GENERATED_ID_FLAGS = frozenset({"--background", "--bg", "--cloud", "--environment"})
+
+# What a subcommand looks like. Claude Code recognises some, such as ``logs``
+# and ``rm``, only as its very first argument, and sends them to the model as
+# a prompt when ``--session-id`` comes first. Matching the shape rather than a
+# list of names covers a subcommand that a later release adds; the price is
+# that a one-word prompt such as ``hi`` gets no hint.
+_SUBCOMMAND_PATTERN = re.compile(r"[a-z][a-z-]*")
+
 # The session flags whose value can be a session ID. Their short form takes no
 # ``=``: Claude Code reads the value of ``-r=<ID>`` as ``=<ID>``.
 _ID_FLAGS = frozenset({"--resume", "--session-id", "-r"})
@@ -49,8 +61,9 @@ class ClaudeAgent(BaseAgent):
     def get_run_args(self, agent_args: Sequence[str]) -> list[str]:
         """Settle the run's session ID, so its hint can name it.
 
-        An ID the user's arguments name is kept; with no session flag among
-        them, the run gets a fresh ``--session-id``.
+        An ID the user's arguments name is kept. Unless they choose a session
+        some other way or rule out a generated ID, the run gets a fresh
+        ``--session-id``.
 
         Args:
             agent_args: The configured ``extra_args`` and the user's own
@@ -58,13 +71,32 @@ class ClaudeAgent(BaseAgent):
 
         Returns:
             ``["--session-id", <uuid4>]``, or ``[]`` when an argument already
-            chooses a session.
+            chooses a session or no generated ID can go with them.
         """
+        self._session_id = None
+        if self._rules_out_generated_id(agent_args):
+            return []
         if any(self._chooses_session(arg) for arg in agent_args):
             self._session_id = self._find_named_session(agent_args)
             return []
         self._session_id = str(uuid.uuid4())
         return ["--session-id", self._session_id]
+
+    @staticmethod
+    def _rules_out_generated_id(agent_args: Sequence[str]) -> bool:
+        """Report whether a generated ID would break or mislead this run.
+
+        Args:
+            agent_args: The configured ``extra_args`` and the user's own
+                arguments.
+        """
+        # Behind any other argument, ``rm`` and its like are already prompts,
+        # so paddock's ID changes nothing there.
+        if agent_args and _SUBCOMMAND_PATTERN.fullmatch(agent_args[0]):
+            return True
+        return any(
+            arg.partition("=")[0] in _NO_GENERATED_ID_FLAGS for arg in agent_args
+        )
 
     @staticmethod
     def _chooses_session(arg: str) -> bool:

@@ -126,16 +126,19 @@ no network, so this check is yours to run.
    hint is missing, run step 5's `ls` on this host too. Either way, carry on with the
    remaining steps and report it in step 6.
 
-4. Run two subcommands. Each must run and print no hint, and Claude Code must not
-   reject `--session-id` ahead of the subcommand.
+4. Run a flag that starts no session, then two subcommands. Each must run and print no
+   hint.
 
    ```bash
    uv run paddock -- --version
    uv run paddock -- mcp list
+   uv run paddock -- logs nope
    ```
 
-   If either fails on `--session-id`, carry on and report it in step 6: `get_run_args`
-   then needs to skip known subcommands too.
+   Expected: the `docker run` commands printed for `mcp list` and `logs nope` hold no
+   `--session-id`. The last run prints `No session matching 'nope'` and starts no
+   conversation. If it starts one, Claude Code took `logs nope` as a prompt: quit, carry
+   on and report it in step 6.
 
 5. Check the host user can find step 3's transcript. Paddock looks for it on the host,
    as you, in a directory the container creates as root: if you can't search that
@@ -157,7 +160,7 @@ no network, so this check is yours to run.
 
 6. Paste back step 2's last lines, step 3's last lines from Claude Code's own
    `Resume this session with:` to paddock's command, whether the resumed run showed the
-   earlier conversation, its own last two lines, the results of both commands in
+   earlier conversation, its own last two lines, the results of all three commands in
    step 4, and step 5's output for each host, naming which host each came from.
 
 # Checking OpenCode's session ID and resume hint (issue #124)

@@ -111,7 +111,7 @@ def test_dry_run_prints_a_re_runnable_command(
         (["--", "--resume"], "ubuntu:22.04 claude --resume"),
         (
             ["--", "claude"],
-            f"ubuntu:22.04 claude {_SESSION_FLAGS} claude",
+            "ubuntu:22.04 claude claude",
         ),
         (
             ["--", "/bin/bash"],

@@ -13,9 +13,9 @@ What paddock runs
 -----------------
 
 - **The command:** ``claude``, followed by a :ref:`new session ID
-  <usage/agents/claude:Resuming a session>` unless your arguments choose the session,
-  your :ref:`extra_args <usage/agents/claude:Arguments on every run>` and anything after
-  ``--``. The image needs ``claude`` on its ``PATH``; see :doc:`Custom Docker Images
+  <usage/agents/claude:Resuming a session>` on most runs, your :ref:`extra_args
+  <usage/agents/claude:Arguments on every run>` and anything after ``--``. The image
+  needs ``claude`` on its ``PATH``; see :doc:`Custom Docker Images
   </usage/docker-images>`.
 -  **The container:** ``paddock-<workdir name>-claude``, removed when Claude Code exits.
 - **No server.** Claude Code runs whole in the one container, so none of the
@@ -51,11 +51,12 @@ state, and what it writes to the file is lost.
 Resuming a session
 ------------------
 
-Unless your own arguments choose the session, paddock starts Claude Code with a new
-``--session-id``, so ``paddock`` runs ``claude --session-id <new ID>``. A dry run prints
-one too, so its ``docker run`` command differs each time. When Claude Code exits, paddock
-prints the command that resumes that session, ending in ``-- --resume <ID>``; see
-:ref:`Markers and the resume hint <usage/configuration:Markers and the resume hint>`.
+Unless your arguments rule it out, as listed below, paddock starts Claude Code with a
+new ``--session-id``, so ``paddock`` runs ``claude --session-id <new ID>``. A dry run
+prints one too, so its ``docker run`` command differs each time. When Claude Code exits,
+paddock prints the command that resumes that session, ending in ``-- --resume <ID>``;
+see :ref:`Markers and the resume hint <usage/configuration:Markers and the resume
+hint>`.
 
 If you name the session by its ID, with ``--resume``, ``-r`` or ``--session-id``,
 paddock prints the hint for that session. A run started from paddock's own hint
@@ -73,6 +74,14 @@ whatever the agent. paddock also prints none in these cases:
   session, ``--fork-session`` beside such a flag, or ``--resume`` with no value or with a
   session's name. To resume afterwards, run ``paddock -- --resume <ID>`` with your usual
   paddock flags, taking the ID from the resume command Claude Code prints.
+- **Your first argument is a subcommand or a one-word prompt.** Claude Code recognises
+  some subcommands, such as ``logs`` and ``rm``, only as its first argument, so paddock
+  puts no ``--session-id`` before a single lower-case word. It can't tell
+  ``paddock -- hi`` from a subcommand: to get a hint, write a prompt of two or more
+  words.
+- **You passed** ``--bg``, ``--background``, ``--cloud`` **or** ``--environment``.
+  Claude Code rejects or ignores a ``--session-id`` beside these, or runs the session in
+  the cloud.
 - **paddock can't find the session on your host.** It looks for the session's transcript
   under ``~/.claude/projects``. It finds none if you mount another directory at
   ``/root/.claude/projects``, or if your user can't open the directory that holds the
