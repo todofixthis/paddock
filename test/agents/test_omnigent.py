@@ -501,6 +501,19 @@ def test_prepare_run_reports_a_state_directory_it_cannot_use(
     )
 
 
+def test_prepare_run_names_an_identity_file_it_cannot_read(
+    omnigent: OmnigentFake, state_dir: Path, tmp_path: Path
+) -> None:
+    """The report names the identity file itself, which is left as it was."""
+    path = state_dir / "runs" / "1.host.json"
+    path.mkdir(parents=True)
+    client = OmnigentClaudeAgent(is_mounted=_never_mounted)
+    with pytest.raises(PaddockEnvironmentError) as exc:
+        client.prepare_run(_connection(omnigent.url), tmp_path)
+    assert f"cannot read {path.resolve()}: " in str(exc.value)
+    assert path.is_dir()
+
+
 def test_prepare_run_does_not_blame_the_state_directory_for_a_missing_docker(
     omnigent: OmnigentFake, state_dir: Path, tmp_path: Path, mocker: MockerFixture
 ) -> None:

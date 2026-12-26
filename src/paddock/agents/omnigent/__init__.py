@@ -140,7 +140,8 @@ class OmnigentClaudeAgent(BaseAgent):
         Raises:
             PaddockEnvironmentError: If the server refuses paddock, gives
                 no answer, Docker cannot say which directories are in use,
-                or the state directory cannot be written.
+                the run directory's identity cannot be read, or the state
+                directory cannot be written.
         """
         try:
             return self._prepare(connection)

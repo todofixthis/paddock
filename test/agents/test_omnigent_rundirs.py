@@ -434,6 +434,18 @@ def test_identity_finds_the_host_id_among_other_settings(run_dir: Path) -> None:
     assert RunDirectories.identity(run_dir).host_id == HOST_ID
 
 
+def test_identity_prefers_the_blocks_own_host_id_to_a_nested_one(
+    run_dir: Path,
+) -> None:
+    """A deeper ``host_id`` before the block's own is passed over for it."""
+    (run_dir / "config.yaml").write_text(
+        "host:\n  # moved\n  previous:\n"
+        "    host_id: 00000000000000000000000000000000\n"
+        f"  host_id: {HOST_ID}\n"
+    )
+    assert RunDirectories.identity(run_dir).host_id == HOST_ID
+
+
 @pytest.mark.parametrize(
     "content",
     [
@@ -442,6 +454,9 @@ def test_identity_finds_the_host_id_among_other_settings(run_dir: Path) -> None:
         b"host:\n  host_id: my-laptop\n",
         f"host:\n  name: old\nhost_id: {HOST_ID}\n".encode(),
         f"host:\n  name: old\nother:\n  host_id: {HOST_ID}\n".encode(),
+        f"host:\n  previous:\n    host_id: {HOST_ID}\n".encode(),
+        f"host:\n    # note\n  previous:\n    host_id: {HOST_ID}\n".encode(),
+        f"host:\n  note: |\n    host_id: {HOST_ID}\n  name: old\n".encode(),
         f"host:\n  host_id: {HOST_ID}\n  name: \xff\n".encode("latin-1"),
         None,
     ],
@@ -451,6 +466,9 @@ def test_identity_finds_the_host_id_among_other_settings(run_dir: Path) -> None:
         "not-a-uuid",
         "top-level",
         "another-block",
+        "nested",
+        "nested-as-deep-as-a-comment",
+        "block-scalar",
         "invalid-utf-8",
         "a-directory",
     ],
@@ -483,6 +501,21 @@ def test_identity_rebuilds_a_corrupt_file(run_dir: Path, content: bytes) -> None
         "host_id": identity.host_id,
         "name": "paddock-1",
     }
+
+
+def test_identity_stops_on_a_file_it_cannot_read(run_dir: Path) -> None:
+    """An unreadable identity is an error naming it, never a new host."""
+    path = _identity_file(run_dir)
+    # A directory cannot be read as a file even by root.
+    path.mkdir()
+    (path / "kept").touch()
+    with pytest.raises(PaddockEnvironmentError) as exc:
+        RunDirectories.identity(run_dir)
+    message = str(exc.value)
+    assert message.startswith(f"[agent.server] paddock cannot read {path}: ")
+    assert "Restore read access" in message
+    assert "Deleting it registers a new host" in message
+    assert [p.name for p in path.iterdir()] == ["kept"]
 
 
 def test_identity_file_wins_over_the_config(run_dir: Path) -> None:

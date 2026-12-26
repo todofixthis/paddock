@@ -141,12 +141,16 @@ class RunDirectories:
     """
 
     # The ``host_id`` in the top-level ``host:`` block of Omnigent's
-    # ``config.yaml``, quoted or not. Every line between the two is
-    # indented, blank or a comment, so the block has not ended.
+    # ``config.yaml``, quoted or not. It is as indented as the block's
+    # first key: a deeper one belongs to a nested block, or is text. Every
+    # line in between is indented, blank or a comment, so the block has
+    # not ended.
     _CONFIG_HOST_ID = re.compile(
         r"""^host:[ \t]*(?:\#.*)?\n
+            (?:[ \t]*(?:\#.*)?\n)*
+            (?=(?P<indent>[ \t]+)[^\s\#])
             (?:(?:[ \t\#].*)?\n)*?
-            [ \t]+host_id:[ \t]*["']?([^\s"'\#]+)""",
+            (?P=indent)host_id:[ \t]*["']?(?P<host_id>[^\s"'\#]+)""",
         re.MULTILINE | re.VERBOSE,
     )
 
@@ -229,6 +233,10 @@ class RunDirectories:
         Returns:
             The identity, whose name always follows the directory's. The
             file is rewritten where it does not hold exactly that.
+
+        Raises:
+            PaddockEnvironmentError: If the identity file exists and
+                cannot be read. It is left as it is.
         """
         path = run_dir.with_name(f"{run_dir.name}.host.json")
         stored = RunDirectories._stored_identity(path)
@@ -275,14 +283,25 @@ class RunDirectories:
     def _stored_identity(path: Path) -> dict[str, object]:
         """Return an identity file's content; empty if missing or damaged.
 
-        Any other failure to read it escapes: a new ID in its place would
-        add a host to the server, which cannot delete one.
+        Raises:
+            PaddockEnvironmentError: If it cannot be read for any other
+                reason. A new ID in its place would add a host to the
+                server, which cannot delete one, so that is left to the
+                user.
         """
         try:
             stored = json.loads(path.read_text(encoding="utf-8"))
         # ``ValueError`` covers both invalid JSON and invalid UTF-8.
         except (FileNotFoundError, ValueError):
             return {}
+        except OSError as error:
+            raise PaddockEnvironmentError(
+                f"[agent.server] paddock cannot read {path}: "
+                f"{error.strerror or error}. It holds the ID of this run "
+                f"directory's Omnigent host. Restore read access to it. "
+                f"Deleting it registers a new host, and the server cannot "
+                f"delete the old one."
+            ) from error
         return stored if isinstance(stored, dict) else {}
 
     @staticmethod
@@ -300,7 +319,7 @@ class RunDirectories:
         except (OSError, UnicodeDecodeError):
             return None
         match = RunDirectories._CONFIG_HOST_ID.search(text)
-        return RunDirectories._bare_host_id(match[1]) if match else None
+        return RunDirectories._bare_host_id(match["host_id"]) if match else None
 
     @staticmethod
     def _bare_host_id(value: object) -> str | None:
