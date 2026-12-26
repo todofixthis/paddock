@@ -4,18 +4,31 @@ These checks run the parts of this branch that no container has run yet: the reb
 image, the shared setup, one host per run directory, and resuming. Work through them in
 order, because later checks use what earlier ones leave. Check 14 is optional.
 
-**Two rules hold throughout:**
+If another agent runs these checks for you, fill this in first. Blank means no:
 
-- **Some checks send messages with your own model sign-in, so only you may run them, or
-  say that an agent may.** Each one says how many it sends.
+**Agent may send messages: yes / no** →
+
+**Three rules hold throughout:**
+
+- **Never run a command that contains `docker volume rm`, even one paddock prints.**
+  Paddock prints one when the server refuses its stored password, and it deletes the
+  server's data. Stop there and paste the message.
+- **Checks that send messages use your own model sign-in.** Each one says how many it
+  sends. An agent skips them unless the line above says yes, and reports them as not run.
 - **Never paste a secret back.** No check needs the contents of `account.json`,
   `auth_tokens.json`, `secrets.json` or `config.yaml`, or anything `/login` or
   `omnigent setup` shows you. The `docker run` lines paddock prints are safe to paste:
   they name secret variables without their values.
 
 The checks use your real Omnigent server, account and Claude Code volume, which every
-project shares. They add conversations to the server, and up to two hosts, which the
-server can't delete.
+project shares. They leave these changes behind:
+
+- The server's database is upgraded to Omnigent 0.26.0, one way. "Back up the server"
+  covers this.
+- The server gains conversations, and up to two hosts, which it can't delete. Existing
+  hosts may be renamed `paddock-1` and `paddock-2`.
+- Check 6 may add to the Omnigent config that every project uses from then on.
+- Check 12 replaces the ID of the host `paddock-2`.
 
 ## Conventions
 
@@ -31,7 +44,8 @@ server can't delete.
 
 - To run the hint, copy its second line and run it.
 - If a check fails, also paste everything the run printed from the first `Mounting` line
-  to the end, leaving out the Claude Code screen. Then carry on with the next check.
+  to the end, leaving out the Claude Code screen. If check 1 fails, stop altogether. After
+  any other failure, carry on with the next check.
 
 ## Prepare
 
@@ -43,6 +57,73 @@ print nothing:
 ```bash
 docker ps --filter name=omnigent-claude --format '{{.Names}}'
 ```
+
+### Back up the server
+
+**The upgrade is one-way.** The first run on this branch starts an Omnigent 0.26.0 server,
+which migrates the server's database. An older server, such as the one paddock 2.0.0b1
+runs, then refuses that database. From then on, only this branch or a later paddock can use
+your server's data.
+
+1. See whether a server or its data exists:
+
+   ```bash
+   docker ps -a --filter 'name=^paddock-server-omnigent$' --format '{{.Names}}'
+   docker volume ls -q --filter 'name=^paddock-server-omnigent-data$'
+   ```
+
+   If both commands print nothing, there is nothing to back up: go to "Install the
+   branch".
+
+2. If the first command printed the server's name, find out where its data is:
+
+   ```bash
+   docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Type}} {{.Name}} {{.Source}}{{end}}{{end}}' paddock-server-omnigent
+   ```
+
+   Expected: a line that starts with `volume paddock-server-omnigent-data`. **If it prints
+   anything else, or nothing, stop here and paste it.** The checks ignore your own config,
+   so they would start a server on the wrong data, and paddock would overwrite
+   `account.json`.
+
+3. If the first command printed nothing, look for a mount in your own config instead:
+
+   ```bash
+   grep -n -A5 'agents.omnigent.server' "${XDG_CONFIG_HOME:-$HOME/.config}/paddock/config.toml"
+   ```
+
+   If the output mentions `/data`, stop here and paste it. No output, or `No such file or
+   directory`, is fine.
+
+4. If a server exists, stop it, so that the backup is consistent:
+
+   ```bash
+   docker stop paddock-server-omnigent
+   ```
+
+5. Back up the server's data and paddock's Omnigent state:
+
+   ```bash
+   mkdir -m 700 "$HOME/paddock-omnigent-backup"
+   docker run --rm -v paddock-server-omnigent-data:/data:ro -v "$HOME/paddock-omnigent-backup:/backup" busybox:1.36 tar czf /backup/server-data.tgz -C /data .
+   cp -Rp "${XDG_STATE_HOME:-$HOME/.local/state}/paddock/omnigent" "$HOME/paddock-omnigent-backup/state"
+   ```
+
+6. Confirm that the backup holds the database and the account:
+
+   ```bash
+   tar tzf "$HOME/paddock-omnigent-backup/server-data.tgz" | grep omnigent.db
+   ls "$HOME/paddock-omnigent-backup/state/account.json"
+   ```
+
+   Expected: the first command lists `./omnigent.db`, and the second prints the file's path.
+   If either fails, stop here and paste the output.
+
+The backup holds passwords, tokens and any secret you gave `omnigent setup`. Keep it private,
+and delete it once this branch has been released and works for you:
+`rm -r "$HOME/paddock-omnigent-backup"`.
+
+**Paste back:** the output of steps 1 to 3 and 6.
 
 ### Install the branch
 
@@ -141,11 +222,12 @@ Do this before anything changes it:
 
 ```bash
 ls -l "$STATE" "$STATE/config" "$STATE/runs/1"
-grep host_id "$STATE/runs/1/config.yaml"
+grep -r --include=config.yaml host_id "$STATE/runs"
 ```
 
 Expected: a list for each directory that exists, and `No such file or directory` for
-each path that doesn't.
+each path that doesn't. The last command prints the host ID each run directory already
+has, if any. Checks 3, 8 and 12 call these the old IDs.
 
 **Paste back:** the output of the last two steps.
 
@@ -168,15 +250,7 @@ Sends no messages.
    Expected: a line that starts with `omnigent 0.26.0`, then
    `⏹️ paddock: omnigent-claude exited with code 0`, and no hint.
 
-3. If step 2 warned that `Server "omnigent" is running with settings that differ from
-   your config`, remove the old server and repeat step 2. Its data is in a volume, and
-   stays:
-
-   ```bash
-   docker rm -f paddock-server-omnigent
-   ```
-
-4. Record the server's image and its hosts, before any client of this branch connects:
+3. Record the server's image and its hosts, before any client of this branch connects:
 
    ```bash
    docker inspect --format '{{.Config.Image}}' paddock-server-omnigent
@@ -186,7 +260,8 @@ Sends no messages.
    Expected: `ghcr.io/omnigent-ai/omnigent-server:v0.26.0`, then a `HOSTS` list, empty on
    a new server.
 
-**Paste back:** the output of steps 2 and 4.
+**Paste back:** the output of steps 2 and 3. If either isn't as expected, stop here: the
+other checks depend on this one.
 
 ## 2. A client works with `/login` alone
 
@@ -205,7 +280,8 @@ Sends 1 message. The docs don't say whether this works, so either answer is usef
    paddock --agent=omnigent-claude --image=paddock-omnigent-claude:checks
    ```
 
-3. If Claude Code isn't signed in, type `/login` and follow its prompts.
+3. If Claude Code isn't signed in, a person must sign in: type `/login` and follow its
+   prompts. An agent stops here and asks for one.
 4. Type `Reply with only: kia ora`.
 5. Type `/exit`.
 6. See whether the client wrote a config of its own:
@@ -228,15 +304,19 @@ cat "$STATE/runs/1.host.json"; echo
 python "$CHECKS/state.py"
 ```
 
-Expected: `runs/1.host.json` and the `HOSTS` list give the same ID for `paddock-1`. Then:
+Expected: `runs/1.host.json` and the `HOSTS` list give the same ID for `paddock-1`. The
+rest depends on whether `runs/1` had an old ID. Compare IDs without dashes or a `host_`
+prefix.
 
-- If "Record what earlier versions left" printed a `host_id`, the ID is still that one,
-  apart from any dashes or `host_` prefix, and `HOSTS` has as many lines as in check 1.
-  The host may have had another name there: it is `paddock-1` from this run on.
-- If it printed none, and check 1 didn't list a `paddock-1`, `HOSTS` has gained one line,
-  `paddock-1`.
+- **`runs/1` had an old ID, and check 1 listed it.** The ID is still the old one, and
+  `HOSTS` has as many lines as in check 1. If the host had another name there, it has been
+  renamed `paddock-1`.
+- **`runs/1` had an old ID, but check 1 didn't list it.** The ID is still the old one, and
+  `HOSTS` has gained one line. The server had never met that host, so this isn't a failure.
+- **`runs/1` had no old ID.** `HOSTS` has gained `paddock-1`, unless check 1 already listed
+  it. Report the rename as NOT TESTED.
 
-**Paste back:** the output.
+**Paste back:** the output, and which of the three applied.
 
 ## 4. A run that sent no message still gets a hint
 
@@ -277,15 +357,25 @@ its hint, run this command again straight away and paste both times with that ch
 
 ## 6. Setup writes to the shared config
 
-Sends no messages. A browser sign-in that returns to `localhost` can't finish in the
-container, so choose an API key or a token where setup asks for a new credential.
+Sends no messages.
 
-1. Run setup, configure at least one provider, then quit it from its menu. Entering a
-   secret is optional.
+**What you choose here applies to every project from now on.** A key you add can become
+Claude's default, and then later checks and later runs are charged to that key. So add as
+little as possible, and don't change the default for Claude.
+
+1. Start setup:
 
    ```bash
    paddock --agent=omnigent-claude --image=paddock-omnigent-claude:checks omnigent setup
    ```
+
+   - If it reports that it found existing credentials, such as your Claude sign-in, it has
+     already written its config. Choose `Quit`.
+   - If it reports none, but the `Claude` row shows `✓`, choose `Quit` too.
+   - If it reports none and that row shows `✗`, a person must add a credential, for
+     a harness other than Claude if possible, then choose `Quit`. An agent stops here and
+     asks for one. Use an API key or a token: a browser sign-in that returns to `localhost`
+     can't finish in the container.
 
 2. List what it wrote:
 
@@ -297,7 +387,8 @@ Expected: `config/` holds `config.yaml` and, if you entered a secret, `secrets.j
 mode `-rw-------`. `runs/1/` holds neither. If "Record what earlier versions left" listed
 either file in `runs/1/`, it is still there with the same size and time.
 
-**Paste back:** the output of step 2, and whether you entered a secret (not the secret).
+**Paste back:** the output of step 2, whether setup found existing credentials, and whether
+you entered a secret (not the secret).
 
 ## 7. A second project sees the same setup
 
@@ -311,7 +402,7 @@ Sends no messages.
    paddock --agent=omnigent-claude --image=paddock-omnigent-claude:checks sha256sum /root/.omnigent-config/config.yaml
    ```
 
-   Expected: both commands print the same checksum.
+   Expected: both commands print the same checksum. This step decides the result.
 
 2. List the setup as Omnigent reads it, then return to the first project:
 
@@ -320,7 +411,8 @@ Sends no messages.
    cd "$CHECKS/omni-check-a"
    ```
 
-   Expected: the list shows the provider you configured in check 6.
+   Expected: the list shows the credential from check 6. This doesn't prove that the config
+   is shared, since the list also shows credentials Omnigent detects for itself.
 
 **Paste back:** the two checksum lines, and yes or no for step 2.
 
@@ -362,6 +454,8 @@ Expected:
 - `HOSTS` shows `paddock-1` and `paddock-2`, both `online`, with different IDs.
 - Each run ended with a hint. The ID in terminal 1's is listed against `paddock-1`, and
   the ID in terminal 2's against `paddock-2`.
+- If `runs/2` had an old ID, `paddock-2` still has it, apart from any dashes or `host_`
+  prefix.
 
 **Paste back:** the two `Mounting … -> /root/.omnigent:rw` lines, both replies, the output
 of step 4, and both hints.
@@ -377,38 +471,43 @@ Sends 2 messages.
    paddock --agent=omnigent-claude --image=paddock-omnigent-claude:checks
    ```
 
-2. Type `Remember the codeword pukeko. Reply with only: ok`.
+2. Type `The codeword for this conversation is pukeko. Don't save it to memory. Reply with only: ok`.
 3. Type `/exit`. Keep the hint: checks 10 and 14 use it.
 4. Run the hint. The conversation must open with the message from step 2 on screen.
 5. Type `What is the codeword? Reply with only the codeword.`
 6. Type `/exit`.
 
 Expected: Claude Code replies `pukeko`, and the second run ends with the same hint as the
-first. A resumed run has no `Resume with:` line from Omnigent.
+first. A resumed run has no `Resume with:` line from Omnigent. The message on screen in
+step 4 is the stronger proof: `pukeko` alone proves nothing if check 10's step 2 fails.
 
 **Paste back:** both hints, whether the earlier message was on screen, and the reply.
 
 ## 10. A conversation resumes from another run directory
 
-Sends 1 message. ADR 030's decision on resuming depends on this check. Stay in the first
+Sends 2 messages. ADR 030's decision on resuming depends on this check. Stay in the first
 project throughout.
 
-1. In terminal 1, start a new client and leave it open, so that it holds `runs/1`:
+1. In terminal 1, start a new client, so that it holds `runs/1`:
 
    ```bash
    cd "$CHECKS/omni-check-a"
    paddock --agent=omnigent-claude --image=paddock-omnigent-claude:checks
    ```
 
-2. In terminal 2, go to the same project, then run the hint from check 9:
+2. In terminal 1, type `What is the codeword? If you don't know, reply with only: unknown`.
+   This is the control: a fresh conversation must not know the codeword.
+   Leave the client open.
+3. In terminal 2, go to the same project, then run the hint from check 9:
 
    ```bash
    cd "$CHECKS/omni-check-a"
    ```
 
-3. In terminal 2, type `What is the codeword? Reply with only the codeword.`
-4. In terminal 2, type `/exit`. Then type `/exit` in terminal 1.
-5. List the conversations:
+4. In terminal 2, before you type anything, note whether check 9's messages are on screen.
+5. In terminal 2, type `What is the codeword? If you don't know, reply with only: unknown`.
+6. In terminal 2, type `/exit`. Then type `/exit` in terminal 1.
+7. List the conversations:
 
    ```bash
    python "$CHECKS/state.py"
@@ -418,13 +517,18 @@ Expected:
 
 - Terminal 1 logged `Mounting …/runs/1 -> /root/.omnigent:rw`, and terminal 2 the same
   with `runs/2`.
-- The conversation opened in terminal 2 with its earlier messages, and Claude Code replied
-  `pukeko`.
+- Claude Code replied `unknown` in terminal 1. If it replied `pukeko`, it knows the
+  codeword from elsewhere, such as its memory, so terminal 2's reply proves nothing. Only
+  step 4 then decides.
+- Check 9's messages were on screen in step 4.
+- Claude Code replied `pukeko` in terminal 2.
 - Terminal 2's run ended with the hint from check 9.
+- The list still shows check 9's conversation against `paddock-1`. Another host there is
+  worth reporting, and isn't a failure.
 
-**Paste back:** the two `Mounting … -> /root/.omnigent:rw` lines, the reply, both hints,
-and the output of step 5. If the conversation didn't open, or opened without its messages,
-paste everything on the screen too.
+**Paste back:** the two `Mounting … -> /root/.omnigent:rw` lines, whether check 9's messages
+were on screen in step 4, both replies, both hints, and the output of step 7. If the
+conversation didn't open, paste everything on the screen too.
 
 ## 11. After `/clear`, the hint names the new conversation
 
@@ -456,37 +560,51 @@ and which messages step 7 showed.
 
 ## 12. A lost identity file adds no host
 
-Sends no messages.
+Sends no messages. **This check permanently replaces the ID of your real host `paddock-2`**,
+and moves its conversations to the new ID. Skip it if you don't want that.
 
-1. With no client open, record the hosts and delete the first run directory's identity:
+1. In terminal 1, start a client and leave it open, so that it holds `runs/1`:
 
    ```bash
-   python "$CHECKS/state.py"
-   rm "$STATE/runs/1.host.json"
+   cd "$CHECKS/omni-check-a"
+   paddock --agent=omnigent-claude --image=paddock-omnigent-claude:checks
    ```
 
-2. Start a client, then type `/exit` when its prompt appears:
+2. In terminal 2, record the hosts, then delete the second run directory's identity:
+
+   ```bash
+   cd "$CHECKS/omni-check-a"
+   cat "$STATE/runs/2.host.json"; echo
+   python "$CHECKS/state.py"
+   rm "$STATE/runs/2.host.json"
+   ```
+
+3. In terminal 2, start a client, then type `/exit` when its prompt appears:
 
    ```bash
    paddock --agent=omnigent-claude --image=paddock-omnigent-claude:checks
    ```
 
-3. List the hosts again:
+4. In terminal 2, list the hosts again:
 
    ```bash
-   cat "$STATE/runs/1.host.json"; echo
+   cat "$STATE/runs/2.host.json"; echo
    python "$CHECKS/state.py"
    ```
 
+5. In terminal 1, type `/exit`.
+
 Expected:
 
-- `HOSTS` has as many lines as in step 1, one of them `paddock-1`, with the ID in the
-  rebuilt `runs/1.host.json`. The ID is new, unless "Record what earlier versions
-  left" printed a `host_id`: paddock then takes that one again.
-- Every conversation listed against `paddock-1` in step 1 still is. The oldest may have
+- Terminal 2 logged `Mounting …/runs/2 -> /root/.omnigent:rw`.
+- `HOSTS` has as many lines in step 4 as in step 2. Only one is `paddock-2`, with the ID in
+  the rebuilt `runs/2.host.json`.
+- That ID differs from the one in step 2, unless `runs/2` had an old ID. Paddock then takes
+  the old one again, and the check shows only that the file is rebuilt: say so.
+- Every conversation listed against `paddock-2` in step 2 still is. The oldest may have
   dropped off the list, which stops at 20.
 
-**Paste back:** the output of steps 1 and 3.
+**Paste back:** the `Mounting … -> /root/.omnigent:rw` line and the output of steps 2 and 4.
 
 ## 13. Record what `/fork` does
 
@@ -556,4 +674,4 @@ Then close the terminals, which still have the checks' settings. If your own con
 `[agents.omnigent.server]` table, also run `docker rm -f paddock-server-omnigent`: your next
 run creates the server again with your settings.
 
-The shared setup, your sign-in, the hosts and the conversations stay.
+The shared setup, your sign-in, the hosts, the conversations and the backup stay.
