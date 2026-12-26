@@ -340,8 +340,10 @@ def run(
             )
             exit_code = result.returncode
             RunOutput.exited(resolved.agent_key, exit_code)
-            # A replacement command ran no client session to resume (ADR 007).
-            if not parsed.command:
+            # A replacement command ran no client session to resume (ADR 007),
+            # and --quiet would hide the hint, so the lookup, which may call
+            # the server, is skipped.
+            if not parsed.command and not parsed.quiet:
                 resume_args = _resume_args(
                     agent,
                     FinishedRun(

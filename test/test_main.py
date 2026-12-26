@@ -1577,3 +1577,15 @@ def test_raising_resume_hook_with_no_message_still_says_why(
         assert plain.run() == 0
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert any("TimeoutError" in w for w in warnings)
+
+
+def test_quiet_run_asks_for_no_resume_args(
+    mocker: MockerFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """--quiet never calls get_resume_args, whose answer it couldn't print."""
+    resume = Mock(return_value=["--resume", "x"])
+    plain = _plain_run(mocker, tmp_path, monkeypatch, resume=resume)
+    assert plain.run("--quiet") == 0
+    resume.assert_not_called()
