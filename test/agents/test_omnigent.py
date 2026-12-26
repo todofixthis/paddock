@@ -502,16 +502,34 @@ def test_prepare_run_reports_a_state_directory_it_cannot_use(
     )
 
 
-def test_prepare_run_names_an_identity_file_it_cannot_read(
+def test_prepare_run_starts_with_an_identity_file_it_cannot_read(
     omnigent: OmnigentFake, state_dir: Path, tmp_path: Path
 ) -> None:
-    """The report names the identity file itself, which is left as it was."""
+    """An unreadable identity is rebuilt, and the run gets both variables."""
+    path = state_dir / "runs" / "1.host.json"
+    path.parent.mkdir(parents=True)
+    # Even root cannot read a symbolic link to itself.
+    path.symlink_to(path)
+    client = OmnigentClaudeAgent(is_mounted=_never_mounted)
+    connection = _connection(omnigent.url)
+    client.prepare_run(connection, tmp_path)
+    environment = client.get_server_env(connection)
+    assert json.loads(path.read_text()) == {
+        "host_id": environment["OMNIGENT_HOST_ID"],
+        "name": environment["OMNIGENT_HOST_NAME"],
+    }
+
+
+def test_prepare_run_reports_an_identity_file_it_cannot_replace(
+    omnigent: OmnigentFake, state_dir: Path, tmp_path: Path
+) -> None:
+    """A directory in the file's place cannot be renamed over, and stops the run."""
     path = state_dir / "runs" / "1.host.json"
     path.mkdir(parents=True)
     client = OmnigentClaudeAgent(is_mounted=_never_mounted)
     with pytest.raises(PaddockEnvironmentError) as exc:
         client.prepare_run(_connection(omnigent.url), tmp_path)
-    assert f"cannot read {path.resolve()}: " in str(exc.value)
+    assert "cannot use its state directory" in str(exc.value)
     assert path.is_dir()
 
 

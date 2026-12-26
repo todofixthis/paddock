@@ -115,7 +115,9 @@ class HostIdentity:
     Args:
         host_id: The ID the server keys the host by: a UUID as 32
             lower-case hex characters.
-        name: The name the server's web interface shows.
+        name: The name the server's web interface shows. No two run
+            directories may share one: a new ID under a name the account
+            already has takes that host's place on the server.
     """
 
     host_id: str
@@ -222,8 +224,9 @@ class RunDirectories:
         The identity is kept in ``<n>.host.json`` beside the directory,
         like the lock file, so that a client cannot change it. A
         directory whose client has registered under an ID of its own, in
-        its ``config.yaml``, keeps that ID, since the server cannot
-        delete a host.
+        its ``config.yaml``, keeps that ID: a new ID under a new name
+        would leave the old host on the server, which gives users no way
+        to delete one.
 
         Args:
             run_dir: The directory as :meth:`take` returned it. The path
@@ -233,10 +236,6 @@ class RunDirectories:
         Returns:
             The identity, whose name always follows the directory's. The
             file is rewritten where it does not hold exactly that.
-
-        Raises:
-            PaddockEnvironmentError: If the identity file exists and
-                cannot be read. It is left as it is.
         """
         path = run_dir.with_name(f"{run_dir.name}.host.json")
         stored = RunDirectories._stored_identity(path)
@@ -281,27 +280,17 @@ class RunDirectories:
 
     @staticmethod
     def _stored_identity(path: Path) -> dict[str, object]:
-        """Return an identity file's content; empty if missing or damaged.
+        """Return an identity file's content; empty if it cannot be had.
 
-        Raises:
-            PaddockEnvironmentError: If it cannot be read for any other
-                reason. A new ID in its place would add a host to the
-                server, which cannot delete one, so that is left to the
-                user.
+        A missing, damaged or unreadable file is safe to rebuild. A new ID
+        under the directory's unchanged name takes the old host's place on
+        the server, and its conversations move to the new ID.
         """
         try:
             stored = json.loads(path.read_text(encoding="utf-8"))
         # ``ValueError`` covers both invalid JSON and invalid UTF-8.
-        except (FileNotFoundError, ValueError):
+        except (OSError, ValueError):
             return {}
-        except OSError as error:
-            raise PaddockEnvironmentError(
-                f"[agent.server] paddock cannot read {path}: "
-                f"{error.strerror or error}. It holds the ID of this run "
-                f"directory's Omnigent host. Restore read access to it. "
-                f"Deleting it registers a new host, and the server cannot "
-                f"delete the old one."
-            ) from error
         return stored if isinstance(stored, dict) else {}
 
     @staticmethod
@@ -311,8 +300,8 @@ class RunDirectories:
         A regular expression reads it because paddock has no YAML parser,
         and one field of a file Omnigent writes in one layout is no reason
         to add one. A file it cannot find an ID in, or that cannot be read
-        at all, such as one a container's root owns, costs an extra host
-        on the server, never the run.
+        at all, such as one a container's root owns, leaves the old host
+        on the server beside a new one, and never stops the run.
         """
         try:
             text = config.read_text(encoding="utf-8")

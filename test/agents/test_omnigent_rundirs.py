@@ -503,19 +503,21 @@ def test_identity_rebuilds_a_corrupt_file(run_dir: Path, content: bytes) -> None
     }
 
 
-def test_identity_stops_on_a_file_it_cannot_read(run_dir: Path) -> None:
-    """An unreadable identity is an error naming it, never a new host."""
+@pytest.mark.parametrize("has_config", [False, True], ids=["new", "from-the-config"])
+def test_identity_rebuilds_a_file_it_cannot_read(
+    run_dir: Path, has_config: bool
+) -> None:
+    """An unreadable file is replaced as a damaged one is, by the old config's ID."""
+    if has_config:
+        _write_config(run_dir, HOST_ID)
     path = _identity_file(run_dir)
-    # A directory cannot be read as a file even by root.
-    path.mkdir()
-    (path / "kept").touch()
-    with pytest.raises(PaddockEnvironmentError) as exc:
-        RunDirectories.identity(run_dir)
-    message = str(exc.value)
-    assert message.startswith(f"[agent.server] paddock cannot read {path}: ")
-    assert "Restore read access" in message
-    assert "Deleting it registers a new host" in message
-    assert [p.name for p in path.iterdir()] == ["kept"]
+    # Even root cannot read a symbolic link to itself.
+    path.symlink_to(path)
+    identity = RunDirectories.identity(run_dir)
+    assert (identity.host_id == HOST_ID) is has_config
+    assert identity.name == "paddock-1"
+    assert not path.is_symlink()
+    assert RunDirectories.identity(run_dir) == identity
 
 
 def test_identity_file_wins_over_the_config(run_dir: Path) -> None:
