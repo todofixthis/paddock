@@ -16,6 +16,7 @@ from paddock.agents.omnigent import (
     OmnigentClaudeAgent,
     OmnigentServer,
 )
+from paddock.agents.omnigent.api import OmnigentApi
 from paddock.agents.omnigent.rundirs import RunDirectories
 from paddock.agents.pairing import AgentPairing
 from paddock.agents.servers import ServerConnection, server_registry
@@ -763,6 +764,15 @@ def test_resume_args_name_nothing_when_the_server_is_gone(tmp_path: Path) -> Non
         client.prepare_run(_connection(server.url), tmp_path)
         url = server.url
     assert client.get_resume_args(_finished_run(url)) is None
+
+
+def test_resume_args_give_the_server_two_seconds_a_request(
+    omnigent: OmnigentFake, prepared: OmnigentClaudeAgent, mocker: MockerFixture
+) -> None:
+    """The lookup's timeout is short, since paddock cannot exit until it ends."""
+    api = mocker.patch("paddock.agents.omnigent.OmnigentApi", wraps=OmnigentApi)
+    prepared.get_resume_args(_finished_run(omnigent.url))
+    api.assert_called_once_with(omnigent.url, timeout=2.0)
 
 
 def test_resume_args_name_nothing_when_the_reply_is_the_wrong_shape(

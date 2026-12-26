@@ -113,11 +113,12 @@ class HostIdentity:
     """The Omnigent host a run directory's client registers as (ADR 030).
 
     Args:
-        host_id: The ID the server keys the host by: a UUID as 32
-            lower-case hex characters.
-        name: The name the server's web interface shows. No two run
-            directories may share one: a new ID under a name the account
-            already has takes that host's place on the server.
+        host_id: A UUID as 32 lower-case hex characters. The server tells
+            hosts apart by this ID and by the name.
+        name: The name the server's web interface shows, unique within an
+            account. No two run directories may share one: a new ID under
+            a name the account already has takes that host's place on the
+            server.
     """
 
     host_id: str

@@ -47,22 +47,23 @@ class OmnigentApi:
     password, a token or an invite.
     """
 
-    # Seconds one request may take.
-    TIMEOUT = 10.0
+    # Seconds one request may take, unless the caller sets its own limit.
+    DEFAULT_TIMEOUT = 10.0
 
     # The label tying a conversation to its Claude Code, and how the value
     # ends once ``/clear`` has moved that Claude Code to a new conversation.
     BRIDGE_LABEL = "omnigent.claude_native.bridge_id"
     CLEARED_SUFFIX = "-cleared"
 
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, *, timeout: float = DEFAULT_TIMEOUT) -> None:
         """Initialises the API.
 
         Args:
             base_url: The server's URL as the host reaches it.
+            timeout: Seconds one request may take before it fails.
         """
         self._base_url = base_url.rstrip("/")
-        self._client = LoopbackClient(self.TIMEOUT)
+        self._client = LoopbackClient(timeout)
 
     def login(
         self, username: str, password: str, *, issue_refresh: bool = True
@@ -256,10 +257,12 @@ class OmnigentApi:
             "include_items=false&include_liveness=false"
             "&include_live_status=false&include_usage=false"
         )
+        # Python holds a byte of an argument that is not UTF-8 as a
+        # surrogate. It is sent as that byte, for the server to judge.
+        quoted_id = urllib.parse.quote(session_id, safe="", errors="surrogateescape")
         status, reply = self._client.request(
             "GET",
-            f"{self._base_url}/v1/sessions/"
-            f"{urllib.parse.quote(session_id, safe='')}?{query}",
+            f"{self._base_url}/v1/sessions/{quoted_id}?{query}",
             headers=self._bearer(token),
         )
         if status == 404:

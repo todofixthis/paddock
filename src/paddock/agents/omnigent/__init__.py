@@ -59,6 +59,11 @@ class OmnigentClaudeAgent(BaseAgent):
     # The name under the state directory of this agent's host state.
     STATE_NAME = "omnigent"
 
+    # Seconds each request of the resume lookup may take. It is shorter than
+    # the limit for preparing a run, which cannot start without its answer:
+    # by the lookup the client has exited, and the user waits only for a hint.
+    RESUME_LOOKUP_TIMEOUT = 2.0
+
     def __init__(self, is_mounted: Callable[[Path], bool] | None = None) -> None:
         """Initialises the client.
 
@@ -274,7 +279,7 @@ class OmnigentClaudeAgent(BaseAgent):
             PaddockEnvironmentError: If the server gives no usable answer.
             OSError: If paddock's state directory cannot be used.
         """
-        api = OmnigentApi(connection.host_url)
+        api = OmnigentApi(connection.host_url, timeout=self.RESUME_LOOKUP_TIMEOUT)
         state_dir = HostState.directory(self.STATE_NAME, os.environ)
         account = self._account(api, state_dir, connection)
         login = account.login_with_stored_password(issue_refresh=False)

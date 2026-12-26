@@ -229,6 +229,16 @@ def test_a_user_list_of_the_wrong_shape_stops_the_run(omnigent: OmnigentFake) ->
     assert "GET /auth/users" in str(exc.value)
 
 
+def test_a_request_fails_after_the_timeout_given() -> None:
+    """A server that accepts and never answers holds a caller only so long."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        api = OmnigentApi(f"http://127.0.0.1:{sock.getsockname()[1]}", timeout=0.05)
+        with pytest.raises(PaddockEnvironmentError, match="timed out"):
+            api.login(ADMIN_USERNAME, ADMIN_PASSWORD)
+
+
 def test_no_answer_stops_the_run() -> None:
     """Nothing listening is an error from the client, never a refused login."""
     with socket.socket() as sock:
@@ -340,10 +350,18 @@ def test_get_session_returns_the_row(omnigent: OmnigentFake) -> None:
     )
 
 
-def test_get_session_returns_none_for_an_unknown_id(omnigent: OmnigentFake) -> None:
-    """A 404 is None: the server simply has no such conversation."""
+@pytest.mark.parametrize(
+    "session_id",
+    # The second is how Python reads an argument holding the byte 0xFF.
+    ["a" * 32, "a\udcff"],
+)
+def test_get_session_returns_none_for_an_unknown_id(
+    omnigent: OmnigentFake, session_id: str
+) -> None:
+    """A 404 is None, for an ID that is not valid UTF-8 as well."""
     api = OmnigentApi(omnigent.url)
-    assert api.get_session(_admin_token(omnigent), "a" * 32) is None
+    assert api.get_session(_admin_token(omnigent), session_id) is None
+    assert omnigent.requests[-1]["path"].startswith("/v1/sessions/a")
 
 
 def test_get_session_asks_for_no_transcript_and_quotes_the_id(
