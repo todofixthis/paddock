@@ -145,6 +145,10 @@ Omnigent, and its setup went to a single run directory. After you upgrade paddoc
    This writes a copy of the server's data volume to ``omnigent-data.tgz`` in the current
    directory.
 
+   The backup is the only way back to 2.0.0b1 with your data: the new server
+   changes the database's schema when it starts, and the old server then refuses to open
+   it. This comes from reading Omnigent's source, not from a test.
+
 3. In your checkout of paddock, check out the tag of the version you installed, which
    ``paddock --version`` prints, and rebuild the client's image. The old image has no
    ``omni`` command.
