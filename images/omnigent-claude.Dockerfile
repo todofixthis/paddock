@@ -43,7 +43,7 @@ ARG CLAUDE_CODE_VERSION=2.1.352
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 
 # Install Omnigent into a virtual environment of its own, since Ubuntu's Python
-# refuses a system-wide pip install, and link its command onto PATH. Keep this
+# refuses a system-wide pip install, and link its commands onto PATH. Keep this
 # version in step with the server image paddock runs, which is pinned in
 # src/paddock/agents/omnigent/__init__.py; Renovate bumps the two together.
 #
@@ -55,4 +55,5 @@ ARG AGENT=omnigent-claude
 ARG OMNIGENT_VERSION=0.26.0
 RUN "python${PYTHON_VERSION}" -m venv /opt/omnigent \
     && /opt/omnigent/bin/pip install --no-cache-dir "omnigent==${OMNIGENT_VERSION}" \
-    && ln -s /opt/omnigent/bin/omnigent /usr/local/bin/omnigent
+    && ln -s /opt/omnigent/bin/omnigent /usr/local/bin/omnigent \
+    && ln -s /opt/omnigent/bin/omni /usr/local/bin/omni
