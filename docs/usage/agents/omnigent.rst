@@ -42,8 +42,9 @@ by hand, not in CI:
 Not yet exercised: paddock itself starting the published server image and a real
 client, the bundled image beyond CI's build and smoke test, a full turn on
 rootful Docker on Linux, resuming a conversation that holds messages from another
-:ref:`run directory <usage/agents/omnigent:Signing in and where state lives>`, and
-sessions long enough for a token to be refreshed.
+:ref:`run directory <usage/agents/omnigent:Signing in and where state lives>`, a newer
+server opening a database an older one made, and sessions long enough for a token to be
+refreshed.
 
 A run with this agent needs Docker Engine 25.0 or newer, client and daemon, as any agent
 with a server does.
@@ -133,6 +134,16 @@ Omnigent, and its setup went to a single run directory. After you upgrade paddoc
    volumes, which this command leaves alone. Keep ``account.json``, which holds the
    account's password: the new server can't replace a lost one. See :ref:`The server and
    its web interface <usage/agents/omnigent:The server and its web interface>`.
+
+   Whether the new server can open the old server's database is untested. Back the
+   database up before your next run, while no server is writing to it:
+
+   .. code:: bash
+
+      docker run --rm -v paddock-server-omnigent-data:/data:ro -v "$PWD":/backup busybox:1.36 tar czf /backup/omnigent-data.tgz -C /data .
+
+   This writes a copy of the server's data volume to ``omnigent-data.tgz`` in the current
+   directory.
 
 3. In your checkout of paddock, check out the tag of the version you installed, which
    ``paddock --version`` prints, and rebuild the client's image. The old image has no
@@ -310,8 +321,9 @@ the default image; rebuild the client's image then too, so the two stay at one r
 
 ``docker rm -f paddock-server-omnigent`` cuts every running client off from the server.
 Whether a client recovers once the next run has created a new server is untested, so
-quit and restart them. The accounts and your sign-in are in the volumes and carry
-across, as long as ``account.json`` is intact.
+quit and restart them. The accounts and your sign-in are in the volumes, which recreating
+the server leaves alone. Keep ``account.json`` too, since it holds the account's password.
+Whether a newer server can open an older one's database is untested.
 
 The server publishes port 8000 on your machine's loopback address only, at a port Docker
 assigns; each run logs it as ``Server: omnigent (http://127.0.0.1:<port>)``. Omnigent's
