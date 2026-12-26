@@ -47,6 +47,19 @@ The workdir mounts `rw` and `.paddock` mounts `ro`. Setting `config.project_dir_
 
 A build runs only on a real run, never under `--dry-run`, and logs `Image build: triggered` or `Image build: skipped (up to date)`. Relative `build.dockerfile` and `build.context` paths resolve against the workdir from every source, so keep a scenario's Dockerfile inside its workdir or give absolute paths. Build output repeats each `RUN` line, so match the container's own output at line start (`grep "^extra="`) rather than counting a substring.
 
+A real run's capture holds the container's output between two marker lines paddock logs to stderr: `▶️ paddock: <agent key> started` and `⏹️ paddock: <agent key> exited with code <n>`. The agent key is `false` under `--agent=false`, otherwise the agent's name, such as `claude`: substitute it in the patterns below. Assert on container output between the markers: above the start marker paddock prints its `docker run` command, which repeats the container command's text, so a match over the whole capture can count that line too. Read the container's exit code from the end marker. Match the markers on their `paddock: <agent key> …` text, never on the emoji or at line start: an agent's interface can leave the cursor mid-line, so the end marker may follow other text. A dry run prints neither marker.
+
+```bash
+# the container's output only
+sed -n '/paddock: false started/,/paddock: false exited with code/p' "$S/out" | grep -c "RO_OK"
+# the container's exit code
+sed -n 's/.*paddock: false exited with code \([0-9]*\).*/\1/p' "$S/out"
+```
+
+`--quiet` drops all of paddock's own output: the markers, the resume hint, every log line and the printed `docker run` command. Under it both commands above find nothing without failing, so match over the whole capture and take the exit code from `script`'s status.
+
+A run of an agent that names its session prints a resume hint after the end marker, as paddock's last two lines: `Resume with paddock, not the agent's own command:`, then the command. Assert on that literal label: `claude` prints its own `claude --resume <id>` line above the end marker, which is not paddock's hint. A run with a positional container command never prints the hint, so no `--agent=false` scenario does, and a new `claude` session prints it only after at least one message.
+
 - Host state before and after: `.paddock` creation and removal, and files written through the workdir mount, which arrive root-owned.
 - Exit status: paddock exits with docker's return code; a config error exits 1; `--dry-run` exits 0.
 - Warnings and errors: grep the literal strings under `src/paddock`, not the docs.

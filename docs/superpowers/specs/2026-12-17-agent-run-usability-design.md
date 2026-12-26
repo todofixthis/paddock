@@ -78,7 +78,8 @@ cursor save upstream once it is confirmed (see "Upstream fixes").
 ### Markers
 
 Paddock prints a start marker on its own line just before it starts the client, and an
-end marker on its own line once the client has exited. The end marker names the client's
+end marker once the client has exited. The end marker follows other text on its line
+where the client left the cursor mid-line. The end marker names the client's
 exit code. Both go to stderr with paddock's other log lines and are silenced by
 `--quiet`. Both begin with a fixed prefix that an end-to-end test can match, and that no
 agent prints. The builder picks the wording; for example:
@@ -122,9 +123,11 @@ the resume arguments or `None`. Each client finds its session its own way:
   mounts at `/root/.claude`. A run that quit before the first message, or ran `--help`,
   `--version` or a subcommand such as `mcp list`, saves none and gets no hint. Find the
   file by its name rather than by working out Claude Code's directory name for the
-  workdir, which isn't documented. Paddock passes no `--session-id`, and prints no hint,
-  when the user's own arguments already choose a session: `--resume`, `-r`,
-  `--continue`, `-c`, `--session-id`, `--from-pr` or `--teleport`. If the user switches
+  workdir, which isn't documented. Paddock passes no `--session-id` when the user's own
+  arguments already choose a session: `--resume`, `-r`, `--continue`, `-c`,
+  `--session-id`, `--from-pr` or `--teleport`. It then prints a hint only where those
+  arguments name one session ID outright, and for that ID. ADR 029 holds the full
+  rules, including the arguments that rule out a generated ID. If the user switches
   session inside the run, with `/clear` or `/resume`, the hint still names the session
   paddock started, which the run did use.
 - Passing `--session-id` needs a second optional hook on `BaseAgent`, which adds
