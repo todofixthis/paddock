@@ -17,6 +17,13 @@ Build in this order, one branch and pull request each:
 #126, forwarding OAuth loopback callbacks, waits for paddock's subcommands. See
 "Deferred: #126" below.
 
+Steps 1 and 2 are built for OpenCode and Claude Code (ADR 029). Omnigent's hint waits for
+step 3's host identity, and ships with it.
+
+Delete this file on the branch that finishes step 4. By then its decisions are in ADRs,
+and "Deferred: #126" and any unfiled item under "Upstream fixes" have moved to
+`docs/future/`.
+
 ## Goals, non-goals and anti-goals
 
 Goals:
