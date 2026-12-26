@@ -2,7 +2,7 @@
 status: Accepted
 date: 2026-12-19
 scope: [src/paddock/agents/, src/paddock/__main__.py, src/paddock/cli.py, src/paddock/docker/builder.py, src/paddock/run_output.py]
-summary: Each client names its own run arguments and resume arguments through two optional BaseAgent hooks, get_run_args() and get_resume_args(), and paddock prints the resume hint from them, rather than paddock knowing any agent's session store or flags, or having the agent print paddock's command in its own resume line; Claude Code is given a generated --session-id unless its arguments choose a session, start with a bare lower-case word (which may be a subcommand that Claude Code recognises only in first place) or hold --bg, --background, --cloud or --environment, and OpenCode a generated -s ID only on a run whose every argument is on an allowlist of interface flags (--auto, --prompt, -p), since OpenCode rejects -s ahead of a subcommand; where the user's own arguments name exactly one session ID outright (a UUID after Claude Code's --resume, -r or --session-id without --fork-session, or an ID after OpenCode's -s or --session), the client adds none and repeats that ID in the hint, and any other choice of session, such as --continue, gets no hint.
+summary: Each client names its own run arguments and resume arguments through two optional BaseAgent hooks, get_run_args() and get_resume_args(), and paddock prints the resume hint from them, rather than paddock knowing any agent's session store or flags, or having the agent print paddock's command in its own resume line; Claude Code is given a generated --session-id unless its arguments choose a session, start with a bare lower-case word (which may be a subcommand that Claude Code recognises only in first place) or hold --bg, --background, --cloud, --environment or --pool, and OpenCode a generated -s ID only on a run whose every argument is on an allowlist of interface flags (--auto, --prompt, -p), since OpenCode rejects -s ahead of a subcommand; where the user's own arguments name exactly one session ID outright (a UUID after Claude Code's --resume, -r or --session-id without --fork-session, or an ID after OpenCode's -s or --session), the client adds none and repeats that ID in the hint, and any other choice of session, such as --continue, gets no hint.
 revisit-when: A client needs a fact only paddock holds, beyond what FinishedRun carries; an agent prints, or can be told to print, paddock's whole resume command, paddock's own arguments included; Claude Code stops honouring --session-id; Claude Code gives a session resumed by ID a new ID without --fork-session; Claude Code recognises every subcommand behind --session-id; Claude Code adds a first-place-only subcommand that is not a bare lower-case word; Claude Code honours --session-id beside --bg or --environment; OpenCode accepts -s ahead of a subcommand; OpenCode stops creating a session for an unknown -s ID, or rejects paddock's ID format; Claude Code documents CLAUDE_CODE_RESUME_HINT_COMMAND; Claude Code stops saving a transcript as ~/.claude/projects/*/<id>.jsonl; a transcript Claude Code saves in the container is hidden from the host user; a client needs its run arguments placed somewhere other than before extra_args.
 ---
 
@@ -138,8 +138,9 @@ Two other kinds of argument get no generated ID and no hint:
   from a list would silently become a prompt, where a one-word prompt such as `hi` only
   loses its hint. A word after another argument, as in `--verbose rm x`, is a prompt
   without paddock's ID too, so only the first argument counts.
-- **`--environment`, `--bg`, `--background` or `--cloud`**, with or without `=<value>`.
-  Claude Code exits when `--environment` meets `--session-id`. `--bg` and its long form
+- **`--environment`, `--pool`, `--bg`, `--background` or `--cloud`**, with or without
+  `=<value>`. Claude Code exits when `--environment`, or its older name `--pool`, meets
+  `--session-id`. `--bg` and its long form
   ignore the ID with a warning and choose their own, so the hint would name the wrong
   session. `--cloud` runs the session in the cloud, outside paddock's container. Beside
   any of these, the client doesn't keep an ID the user names either.
@@ -195,7 +196,8 @@ answer.
   `--from-pr`, or its `--resume` with a session name, for example. The same goes for an
   OpenCode run with an argument that is neither on the allowlist nor a session flag,
   such as `run` or a directory, and for a Claude Code run that starts with a subcommand
-  or a one-word prompt, or uses `--bg`, `--background`, `--cloud` or `--environment`. A
+  or a one-word prompt, or uses `--bg`, `--background`, `--cloud`, `--environment` or
+  `--pool`. A
   client that looks its session up can still name one.
 - If the user switches session inside the run, the hint still names the one the run
   started with. This is accepted.

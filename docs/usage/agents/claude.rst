@@ -79,7 +79,8 @@ whatever the agent. paddock also prints none in these cases:
   puts no ``--session-id`` before a single lower-case word. It can't tell
   ``paddock -- hi`` from a subcommand: to get a hint, write a prompt of two or more
   words.
-- **You passed** ``--bg``, ``--background``, ``--cloud`` **or** ``--environment``.
+- **You passed** ``--bg``, ``--background``, ``--cloud``, ``--environment`` **or**
+  ``--pool``.
   Claude Code rejects or ignores a ``--session-id`` beside these, or runs the session in
   the cloud.
 - **paddock can't find the session on your host.** It looks for the session's transcript

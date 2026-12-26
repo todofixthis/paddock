@@ -27,9 +27,11 @@ _SESSION_FLAGS = frozenset(
 _SHORT_SESSION_FLAG_PATTERN = re.compile(r"-[A-Za-z]*[cr]")
 
 # Flags no generated ID can go beside: Claude Code exits when ``--environment``
-# meets ``--session-id``, ``--bg`` ignores the ID and chooses its own, and
-# ``--cloud`` runs the session in the cloud, not in paddock's container.
-_NO_GENERATED_ID_FLAGS = frozenset({"--background", "--bg", "--cloud", "--environment"})
+# (or ``--pool``, its older name) meets ``--session-id``, ``--bg`` ignores the
+# ID and chooses its own, and ``--cloud`` runs the session in the cloud, not in paddock's container.
+_NO_GENERATED_ID_FLAGS = frozenset(
+    {"--background", "--bg", "--cloud", "--environment", "--pool"}
+)
 
 # What a subcommand looks like. Claude Code recognises some, such as ``logs``
 # and ``rm``, only as its very first argument, and sends them to the model as

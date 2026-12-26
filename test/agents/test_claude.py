@@ -124,6 +124,8 @@ def test_run_args_add_nothing_when_the_user_chose_a_session(
         ["--cloud=hi"],
         ["--environment", "ccpool_1"],
         ["--environment=ccpool_1"],
+        ["--pool", "ccpool_1"],
+        ["--pool=ccpool_1"],
         ["--bg", "--resume", SESSION_ID],
         ["--resume", SESSION_ID, "--cloud"],
         ["--environment=ccpool_1", f"--resume={SESSION_ID}"],
