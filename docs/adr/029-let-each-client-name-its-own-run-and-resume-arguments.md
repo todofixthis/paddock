@@ -218,7 +218,8 @@ answer.
   conversation could land on a different host. `prepare_run` does not see the agent
   arguments, so it cannot pick the original run's directory. The Omnigent branch (#125
   part 1) must settle this, possibly by passing the agent arguments to `prepare_run`;
-  this ADR neither sanctions nor forbids that.
+  this ADR neither sanctions nor forbids that. [ADR 030][] settles it: a conversation may
+  be resumed from any run directory, and `prepare_run` doesn't get the agent arguments.
 - [`BaseAgent`][] gains `get_run_args` and `get_resume_args`, and the agents package
   gains `FinishedRun`.
 
@@ -226,6 +227,7 @@ answer.
 [ADR 007]: 007-split-agent-args-from-replacement-command.md
 [ADR 019]: 019-run-one-shared-container-per-agent-server.md
 [ADR 027]: 027-give-omnigent-s-clients-one-shared-account-that-paddock-creates.md
+[ADR 030]: 030-share-omnigent-s-setup-config-and-give-each-run-directory-a-host.md
 [`BaseAgent`]: ../../src/paddock/agents/__init__.py
 [`cli-subcommands.md`]: ../future/cli-subcommands.md
 [`__main__.py`]: ../../src/paddock/__main__.py

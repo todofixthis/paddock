@@ -1,9 +1,9 @@
 ---
 status: Accepted
 date: 2026-12-26
-scope: [src/paddock/agents/omnigent/]
-summary: Every Omnigent client mounts one host directory, <state dir>/config, at OMNIGENT_CONFIG_HOME for what omnigent setup writes, beside its own run directory at /root/.omnigent (not the whole ~/.omnigent shared, and not config.yaml copied into each run directory), with OMNIGENT_DISABLE_KEYRING=1 so that secrets go to its secrets.json; paddock sets OMNIGENT_HOST_ID and OMNIGENT_HOST_NAME, always both or neither, from <run directory>.host.json beside the run directory, never in it, and keeps the host_id a run directory's old config.yaml already holds; a conversation may be resumed from any run directory, so prepare_run is not given the agent arguments; the resume hint names the one conversation on the run's host created since the run started, leaving out one that /clear replaced, or the one the user's arguments name, and there is no hint on any doubt.
-revisit-when: A conversation that holds messages does not resume from another run directory; Omnigent stops reading OMNIGENT_HOST_ID and OMNIGENT_HOST_NAME ahead of config.yaml; Omnigent lets a host be deleted; Claude Code's config stops being one volume shared by every project; two clients writing the shared config at once lose a change in practice; Omnigent accepts a conversation ID chosen before the run; Omnigent marks a conversation that /clear replaced some other way.
+scope: [src/paddock/agents/omnigent/, src/paddock/agents/__init__.py, src/paddock/__main__.py, images/omnigent-claude.Dockerfile, docs/usage/agents/omnigent.rst]
+summary: Every Omnigent client mounts one host directory, $XDG_STATE_HOME/paddock/omnigent/config, at OMNIGENT_CONFIG_HOME for what omnigent setup writes, beside its own run directory at /root/.omnigent (not the whole ~/.omnigent shared, and not config.yaml copied into each run directory), with OMNIGENT_DISABLE_KEYRING=1 so that secrets go to its secrets.json; paddock sets OMNIGENT_HOST_ID and OMNIGENT_HOST_NAME, always both or neither (neither on a dry run), from <run directory>.host.json beside the run directory, never in it, and keeps the host_id a run directory's old config.yaml already holds; a conversation may be resumed from any run directory, so prepare_run is not given the agent arguments; where the user's arguments name a conversation, the resume hint repeats that ID, even if /clear replaced the conversation during the run; where they name none, it names the only conversation created on the run's host since the run started, not counting any that /clear replaced; otherwise there is no hint.
+revisit-when: A conversation does not resume with its messages from another run directory; Omnigent stops reading OMNIGENT_HOST_ID and OMNIGENT_HOST_NAME ahead of config.yaml; Omnigent keeps the host identity somewhere other than config.yaml; Omnigent lets a host be deleted; Claude Code's config stops being one volume shared by every project; two clients writing the shared config at once lose a change in practice; Omnigent accepts a conversation ID chosen before the run; Omnigent marks a conversation that /clear replaced some other way.
 ---
 
 # 030: Share Omnigent's Setup Config and Give Each Run Directory a Host
@@ -13,7 +13,11 @@ revisit-when: A conversation that holds messages does not resume from another ru
 [ADR 027][] gives each Omnigent run its own directory at `/root/.omnigent`, because two
 running clients that share one are coupled. `omnigent setup` writes there too, so its
 result reaches only the runs that happen to take the same directory. Users should set
-Omnigent up once ([#125][]). This ADR amends ADR 027, which stays in force.
+Omnigent up once ([#125][]).
+
+This ADR amends ADR 027 in two ways: the setup config leaves the per-run directory, and
+paddock, not Omnigent, now decides each run directory's host identity. The rest stays in
+force, including the rule that no two running clients share a run directory.
 
 Omnigent can keep its setup elsewhere: `OMNIGENT_CONFIG_HOME` moves `config.yaml`,
 `secrets.json` and a few smaller files, and leaves the token file in `~/.omnigent`. But
@@ -39,8 +43,9 @@ without containers. It showed:
   and the server still listed the conversation under host A. **That conversation held no
   messages.** Nobody has yet resumed one that holds messages from another host.
 
-Omnigent 0.26.0's source adds that it refuses to start with only one of the two identity
-variables set. With both set, it reads the identity from them and not from `config.yaml`.
+Two more facts were read in omnigent 0.26.0's source. It refuses to start with only one
+of the two identity variables set. With both set, it reads the identity from them and not
+from `config.yaml`.
 
 ## Options
 
@@ -54,8 +59,10 @@ takes.
 ### Option 2: One shared config directory, and a host identity per run directory (Accepted)
 
 Every client mounts `<state dir>/config` at `OMNIGENT_CONFIG_HOME`, and still mounts its
-own run directory, with its token, at `/root/.omnigent`. Paddock keeps an identity for
-each run directory in `runs/<n>.host.json` and passes it in the two identity variables.
+own run directory, with its token, at `/root/.omnigent`. `<state dir>` is
+`$XDG_STATE_HOME/paddock/omnigent/`, the same for every Omnigent client, whatever its
+harness. Paddock keeps an identity for each run directory in
+`<state dir>/runs/<n>.host.json` and passes it in the two identity variables.
 
 **Pros:** Omnigent's own settings do the work, with no file for paddock to merge.
 **Cons:** Every client can read and write every secret given to setup.
@@ -67,19 +74,21 @@ server manages.
 **Pros:** One mount, and no identity to manage.
 **Cons:** ADR 027 rejected it: the second client's Claude Code runs in the first's
 container, and is lost when the first stops.
+**Risks:** Stopping one run ends another project's session.
 
 ### Option 4: Copy `config.yaml` into each run directory
 
 **Pros:** Each run could still have its own config.
 **Cons:** Setup in one run doesn't reach the others until paddock copies its result back,
 and paddock would have to decide which copy wins.
+**Risks:** Copying an old file over a newer one loses the user's change.
 
 ### Option 5: A shared config without the identity variables
 
 **Pros:** Nothing to keep per run directory.
 **Cons:** Every client reads one `host_id` from the shared `config.yaml`, so all of them
-register as one host. The server can't tell two running clients apart, and neither can a
-resume hint.
+register as one host. The server can't tell two running clients apart.
+**Risks:** A resume hint can name another run's conversation.
 
 ## Decision
 
@@ -88,9 +97,12 @@ stay separate hosts.
 
 **Identity.** Paddock writes the identity file once and reads it on later runs. The file
 sits beside the run directory, like its lock file, so that a client can't change it. The
-host is named `paddock-<n>` after the directory. Where a run directory already holds a
-`config.yaml` with a `host_id`, paddock keeps that ID, so that the directory doesn't
-become a second host on the server. Paddock takes nothing else from the old file.
+host is named `paddock-<n>` after the directory. Paddock sets both identity variables or
+neither, and neither on a dry run, which takes no run directory. Where a run directory
+already holds a `config.yaml` with a `host_id`, paddock keeps that ID, so that the
+directory doesn't become a second host on the server. Paddock takes nothing else from
+the old file, and reads it with a regular expression: one field doesn't justify a YAML
+dependency.
 
 **Secrets.** Every client gets `OMNIGENT_DISABLE_KEYRING=1`, so Omnigent always keeps
 its secrets in the shared `secrets.json`, with mode `0600`. A keyring backend in the image
@@ -100,26 +112,35 @@ container. A file backend writes outside `OMNIGENT_CONFIG_HOME`, so it needs a m
 its own, and protects the secrets no better.
 
 **Resuming from another run directory.** A conversation may be resumed from any run
-directory. `prepare_run` therefore doesn't receive the agent arguments, which it would
+directory. [`prepare_run`][] therefore doesn't receive the agent arguments, which it would
 need in order to find and take the original directory. That directory may also be in use.
+Nor can a project be tied to a run directory of its own: its second concurrent run would
+have none to take.
 The evidence is the probe's empty conversation. Until one that holds messages has been
 resumed the same way, this part of the decision is provisional.
 
-**The resume hint.** After a run, paddock looks up its conversation on the server:
+**The resume hint.** After a run, paddock looks up its conversation on the server. These
+rules hold for any Omnigent client:
 
 - When the arguments name no conversation, the hint names the one whose `host_id` is the
-  run's and whose creation time is not before the run's start. A conversation that
-  `/clear` replaced, known by the `-cleared` label, doesn't count. Unless exactly one
-  conversation is left, there is no hint. The latest update time would be a worse test:
+  run's and whose creation time is not before the run's start. Unless exactly one
+  conversation matches, there is no hint. The latest update time would be a worse test:
   it could pick an older conversation on the same host.
 - When the arguments hold exactly one resume flag, with an ID, the hint repeats that ID if
   the server has the conversation. This is ADR 029's rule for an ID the user names.
 - Any other use of a resume flag gets no hint. Examples are the flag without an ID, which
   opens Omnigent's picker, and two such flags.
-- Arguments after a bare `--` don't count, since Omnigent passes them to Claude Code.
 - If the server is gone, gives no usable answer or refuses the stored password, there is
   no hint. Paddock doesn't repair the account through the admin for the sake of a hint,
   since that would sign out every running client.
+
+Two more belong to `omnigent claude`:
+
+- When the arguments name no conversation, one that `/clear` replaced, known by the
+  `-cleared` label, doesn't count as a match. When they name one, the hint repeats its ID
+  even if `/clear` replaced it during the run, as ADR 029 accepts for a session switched
+  inside a run.
+- Arguments after a bare `--` don't count, since Omnigent passes them to Claude Code.
 
 ## Consequences
 
@@ -127,7 +148,7 @@ resumed the same way, this part of the decision is provisional.
   before this change runs it once more.
 - Each run directory is one host on the server, as under ADR 027. Deleting an identity
   file, or damaging one, adds a host unless the directory's old `config.yaml` still gives
-  the ID.
+  the ID. A file that paddock can't read stops the run instead.
 - Any client, and so an agent in any project, can read and change the shared
   `secrets.json`. The shared account and the shared Claude Code volume already let
   projects reach each other.
@@ -137,6 +158,14 @@ resumed the same way, this part of the decision is provisional.
 - Omnigent's picker (`--resume` without an ID) lists only the invoking host's
   conversations. A run therefore sees the conversations of whichever run directory it
   took. Resuming by ID, as the hint does, is not limited this way.
+- A conversation should be resumed from the project it was started in. Claude Code exits
+  when it resumes a session from another directory. Omnigent guards against that by
+  recording each conversation's launch directory under `~/.omnigent/claude-native/`, and
+  offering on resume to switch to it. That record stays in the run directory that created
+  the conversation, so a resume from another one gets no offer. A hint run in the same
+  project doesn't need it, since paddock mounts the project at its own path. Omnigent's
+  cache of attachments is per run directory too, and is rebuilt from the server's copies.
+  All of this was read in omnigent 0.26.0's source, not probed.
 - A run that started several conversations on its host by some means other than `/clear`
   gets no hint.
 - A conversation's creation time comes from the server's clock, and the run's start from
@@ -148,3 +177,4 @@ resumed the same way, this part of the decision is provisional.
 [#125]: https://github.com/todofixthis/paddock/issues/125
 [ADR 027]: 027-give-omnigent-s-clients-one-shared-account-that-paddock-creates.md
 [ADR 029]: 029-let-each-client-name-its-own-run-and-resume-arguments.md
+[`prepare_run`]: ../../src/paddock/agents/__init__.py
