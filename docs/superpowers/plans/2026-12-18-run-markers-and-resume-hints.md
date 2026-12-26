@@ -374,6 +374,54 @@ Expected: build succeeds with no warnings.
 
 Run `git status` to catch any related unstaged or untracked files, then use the `creative-commits` skill and `uv run git commit`.
 
+### Task 8: Repeat the hint on a run resumed by ID
+
+The maintainer asked for this on 2026-12-26. Do it before Task 7. When the user's arguments name a session ID outright, the client adds no ID of its own, keeps the user's, and prints the hint for it after the same check as for a generated ID. So a run started from paddock's hint ends with that hint.
+
+**Files:**
+- Modify: `src/paddock/agents/claude.py`, `src/paddock/agents/opencode.py`, `docs/adr/029-let-each-client-name-its-own-run-and-resume-arguments.md`, `docs/usage/configuration.rst`, `docs/usage/agents/claude.rst`, `docs/usage/agents/opencode.rst`, `docs/superpowers/plans/repro/README.md`
+- Test: `test/agents/test_claude.py`, `test/agents/test_opencode.py`
+
+**Interfaces:** the `BaseAgent` hooks keep their signatures. `get_run_args` returns `[]` for every case below; what changes is the ID the client stores.
+
+**Rules:**
+- **Claude Code** stores the ID when the arguments hold exactly one session flag, it is `--resume`, `-r` or `--session-id` (as `--flag value` or `--flag=value`), its value is a UUID in canonical form (either case; store it lower-case), and `--fork-session` is absent. Claude Code reuses the ID on resume, except with `--fork-session`, which makes a new one. `--resume` also takes a session name or search term, which names no ID paddock can check.
+- **OpenCode** stores the ID when the arguments hold exactly one of `-s <id>`, `--session <id>` or `--session=<id>`, everything else is on the allowlist, and the ID matches `ses[0-9A-Za-z_]*` in full. The match matters because the ID goes into a request path.
+- Any other argument that chooses a session, `-c` and `--continue` included, still stores nothing: paddock can't tell which session it opens.
+
+- [ ] **Step 1: Write the failing tests**
+
+For each client, parametrised, with one-line docstrings:
+- Claude Code stores the ID: `["--resume", ID]`, `["-r", ID]`, `[f"--resume={ID}"]`, `["--session-id", ID]`, `["--verbose", "--resume", ID, "fix it"]`, and an upper-case ID. Each gives `[]` from `get_run_args` and `["--resume", ID]` from `get_resume_args` with a transcript present.
+- Claude Code stores nothing, with a transcript present under ID: `["--resume"]`, `["--resume", "my session"]`, `["--resume", "*"]`, `["--resume", ID, "--fork-session"]`, `["--continue", "--resume", ID]`, `["--from-pr", "12"]`, `["-c"]`.
+- Claude Code with `["--resume", ID]` and no transcript gives `None`.
+- OpenCode stores the ID: `["-s", ID]`, `["--session", ID]`, `[f"--session={ID}"]`, `["--auto", "-s", ID, "-p", "hi"]`. Each gives `[]` and then `["-s", ID]` when the server has the session.
+- OpenCode stores nothing and sends no request: `["-s"]`, `["-s", "ses_a/../b"]`, `["-s", "ses_a?x"]`, `["-s", "other"]`, `["-s", ID, "-s", ID]`, `["-c", "-s", ID]`, `["-s", ID, "models"]`.
+- OpenCode with `["-s", ID]` and a 404 gives `None`.
+
+Move any existing case these contradict; don't leave two tests asserting different behaviour for one input.
+
+- [ ] **Step 2: Run them and check the ID-storing cases fail**
+
+Run: `uv run pytest -q test/agents/test_claude.py test/agents/test_opencode.py`
+
+- [ ] **Step 3: Implement it in both clients**
+
+- [ ] **Step 4: Update ADR 029, the user docs and the repro README**
+
+- ADR 029: state both rules in the Decision with their reasons, and replace the "known gap" Consequence with the runs that still get no hint. Update the summary, then run `phx-adr index` and `phx-adr check`.
+- User docs: each agent page's no-hint list, and any sentence saying a run started from paddock's hint prints none.
+- Repro README: the resumed-run steps for both agents now expect the same hint again as the last two lines.
+
+- [ ] **Step 5: Run every check**
+
+Run: `uv run pytest && uv run mypy src test && uv run ruff check && uv run black --check . && uv run make -C docs clean && uv run make -C docs html SPHINXOPTS=-W`
+Expected: all pass.
+
+- [ ] **Step 6: Commit**
+
+Run `git status` to catch any related unstaged or untracked files, then use the `creative-commits` skill and `uv run git commit`.
+
 ### Task 7: Agent guidance, upstream report and clean-up
 
 Start this task only once the user has reported the results of the README's checks, Task 5's included, and of the terminal test in the notes file, or has said to go ahead without them.
