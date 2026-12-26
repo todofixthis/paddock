@@ -140,10 +140,13 @@ Two other kinds of argument get no generated ID and no hint:
   without paddock's ID too, so only the first argument counts.
 - **`--environment`, `--pool`, `--bg`, `--background` or `--cloud`**, with or without
   `=<value>`. Claude Code exits when `--environment`, or its older name `--pool`, meets
-  `--session-id`. `--bg` and its long form
-  ignore the ID with a warning and choose their own, so the hint would name the wrong
-  session. `--cloud` runs the session in the cloud, outside paddock's container. Beside
-  any of these, the client doesn't keep an ID the user names either.
+  `--session-id` (2.1.352). `--bg` and its long form ignore the ID with a warning and
+  choose their own (2.1.358), so the hint would name the wrong session. `--cloud` runs
+  the session in the cloud, outside paddock's container. A flag that Claude Code adds
+  later and that rejects or ignores `--session-id` must join these; until it does, one
+  that rejects the ID fails the run.
+
+Beside either kind, the client doesn't keep an ID the user names.
 
 OpenCode gets a generated ID the same way, as `-s ses_<32 hex digits>`, but only when
 every argument, `extra_args` included, is on an allowlist: `--auto`, `--prompt=<value>`,
@@ -197,8 +200,7 @@ answer.
   OpenCode run with an argument that is neither on the allowlist nor a session flag,
   such as `run` or a directory, and for a Claude Code run that starts with a subcommand
   or a one-word prompt, or uses `--bg`, `--background`, `--cloud`, `--environment` or
-  `--pool`. A
-  client that looks its session up can still name one.
+  `--pool`. A client that looks its session up can still name one.
 - If the user switches session inside the run, the hint still names the one the run
   started with. This is accepted.
 - The hint never changes paddock's exit code, which stays the client's.

@@ -28,7 +28,8 @@ _SHORT_SESSION_FLAG_PATTERN = re.compile(r"-[A-Za-z]*[cr]")
 
 # Flags no generated ID can go beside: Claude Code exits when ``--environment``
 # (or ``--pool``, its older name) meets ``--session-id``, ``--bg`` ignores the
-# ID and chooses its own, and ``--cloud`` runs the session in the cloud, not in paddock's container.
+# ID and chooses its own, and ``--cloud`` runs the session in the cloud, not in
+# paddock's container.
 _NO_GENERATED_ID_FLAGS = frozenset(
     {"--background", "--bg", "--cloud", "--environment", "--pool"}
 )

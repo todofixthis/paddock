@@ -72,22 +72,29 @@ whatever the agent. paddock also prints none in these cases:
   include ``--continue``, ``-c``, ``--from-pr`` or ``--teleport``, ``-c`` or ``-r``
   joined to other text, as in ``-cp`` or ``-r<ID>``, more than one flag that chooses a
   session, ``--fork-session`` beside such a flag, or ``--resume`` with no value or with a
-  session's name. To resume afterwards, run ``paddock -- --resume <ID>`` with your usual
-  paddock flags, taking the ID from the resume command Claude Code prints.
+  session's name.
 - **Your first argument is a subcommand or a one-word prompt.** Claude Code recognises
   some subcommands, such as ``logs`` and ``rm``, only as its first argument, so paddock
   puts no ``--session-id`` before a single lower-case word. It can't tell
   ``paddock -- hi`` from a subcommand: to get a hint, write a prompt of two or more
-  words.
+  words, in quotes, as in ``paddock -- "say hi"``.
 - **You passed** ``--bg``, ``--background``, ``--cloud``, ``--environment`` **or**
-  ``--pool``.
-  Claude Code rejects or ignores a ``--session-id`` beside these, or runs the session in
-  the cloud.
+  ``--pool``. Claude Code rejects or ignores a ``--session-id`` beside these, or runs the
+  session in the cloud.
 - **paddock can't find the session on your host.** It looks for the session's transcript
   under ``~/.claude/projects``. It finds none if you mount another directory at
   ``/root/.claude/projects``, or if your user can't open the directory that holds the
   transcript. The second can happen under rootful Docker on Linux, where the container
   writes as root.
+
+To resume without a hint, take the ID from the resume command Claude Code prints, and run
+``paddock -- --resume <ID>`` with your usual paddock flags.
+
+If you set :ref:`extra_args <usage/agents/claude:Arguments on every run>`, they come
+before anything after ``--``, so a subcommand there is no longer Claude Code's first
+argument. Claude Code then takes ``logs``, ``rm`` and the like as a prompt. Run those as
+a replacement command instead, which leaves ``extra_args`` out:
+``paddock claude logs <ID>``.
 
 Building the image
 ------------------
