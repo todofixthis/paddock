@@ -43,6 +43,8 @@ project shares. They leave these changes behind:
   ```
 
 - To run the hint, copy its second line and run it.
+- Some checks need an earlier one, and say so under their title. If that one wasn't run,
+  report the later check as not run.
 - If a check fails, also paste everything the run printed from the first `Mounting` line
   to the end, leaving out the Claude Code screen. If check 1 fails, stop altogether. After
   any other failure, carry on with the next check.
@@ -65,65 +67,106 @@ which migrates the server's database. An older server, such as the one paddock 2
 runs, then refuses that database. From then on, only this branch or a later paddock can use
 your server's data.
 
-1. See whether a server or its data exists:
+Run this section in a new terminal, before you load any settings. In a terminal that has
+loaded the checks' settings, step 3 would read their empty config instead of yours.
+
+1. See whether you already have a backup:
 
    ```bash
-   docker ps -a --filter 'name=^paddock-server-omnigent$' --format '{{.Names}}'
-   docker volume ls -q --filter 'name=^paddock-server-omnigent-data$'
+   ls -d "$HOME/paddock-omnigent-backup" "$HOME/paddock-omnigent-backup/complete"
    ```
 
-   If both commands print nothing, there is nothing to back up: go to "Install the
-   branch".
+   - **Both are missing.** Go on to step 2.
+   - **Both exist.** Don't back up again: the backup holds the data from before the
+     upgrade, and a new one would not. Go to "Install the branch".
+   - **Only the directory exists.** An earlier attempt failed part-way. Stop here. A person
+     decides whether to move the directory aside and start again.
 
-2. If the first command printed the server's name, find out where its data is:
+2. See what there is to back up:
+
+   ```bash
+   docker ps -a --filter 'name=^paddock-server-omnigent$' --format 'server: {{.Names}}'
+   docker volume ls -q --filter 'name=^paddock-server-omnigent-data$'
+   ls "${XDG_STATE_HOME:-$HOME/.local/state}/paddock/omnigent/account.json"
+   ```
+
+3. Find out where the server's data is. If step 2 printed `server:
+   paddock-server-omnigent`, run this:
 
    ```bash
    docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Type}} {{.Name}} {{.Source}}{{end}}{{end}}' paddock-server-omnigent
    ```
 
-   Expected: a line that starts with `volume paddock-server-omnigent-data`. **If it prints
-   anything else, or nothing, stop here and paste it.** The checks ignore your own config,
-   so they would start a server on the wrong data, and paddock would overwrite
-   `account.json`.
+   The first two words must be exactly `volume` and `paddock-server-omnigent-data`. **If they
+   are anything else, or nothing is printed, stop here and paste the output.**
 
-3. If the first command printed nothing, look for a mount in your own config instead:
+   If step 2 printed no `server:` line, search your own config instead:
 
    ```bash
-   grep -n -A5 'agents.omnigent.server' "${XDG_CONFIG_HOME:-$HOME/.config}/paddock/config.toml"
+   grep -n '/data' "${XDG_CONFIG_HOME:-$HOME/.config}/paddock/config.toml"
    ```
 
-   If the output mentions `/data`, stop here and paste it. No output, or `No such file or
-   directory`, is fine.
+   No output, or `No such file or directory`, is fine. **If it prints a line, stop here and
+   paste it.** A person decides whether that line mounts something at `/data` in the
+   Omnigent server.
 
-4. If a server exists, stop it, so that the backup is consistent:
+   Both stops protect your account. The checks ignore your own config, so they would start
+   a server on the wrong data, and paddock would overwrite `account.json`.
+
+4. Choose what to do from step 2's output:
+
+   | Server or volume listed | `account.json` exists | Do this |
+   | --- | --- | --- |
+   | yes | yes | Go on to step 5. |
+   | yes | no | **Stop here, and don't stop the server.** Paste the output. |
+   | no | yes | Skip to step 7. |
+   | no | no | There is nothing to back up. Go to "Install the branch". |
+
+   In the second case, the running server holds the only password that can repair the
+   account. Paddock never restarts a stopped server: it replaces it, with a new password.
+
+5. If step 2 printed a `server:` line, stop the server, so that the backup is consistent:
 
    ```bash
    docker stop paddock-server-omnigent
    ```
 
-5. Back up the server's data and paddock's Omnigent state:
+6. Back up the server's data and paddock's Omnigent state. This is one command, which stops
+   at the first part that fails:
 
    ```bash
-   mkdir -m 700 "$HOME/paddock-omnigent-backup"
-   docker run --rm -v paddock-server-omnigent-data:/data:ro -v "$HOME/paddock-omnigent-backup:/backup" busybox:1.36 tar czf /backup/server-data.tgz -C /data .
-   cp -Rp "${XDG_STATE_HOME:-$HOME/.local/state}/paddock/omnigent" "$HOME/paddock-omnigent-backup/state"
+   mkdir -m 700 "$HOME/paddock-omnigent-backup" &&
+   docker run --rm -v paddock-server-omnigent-data:/data:ro -v "$HOME/paddock-omnigent-backup:/backup" busybox:1.36 tar czf /backup/server-data.tgz -C /data . &&
+   tar tzf "$HOME/paddock-omnigent-backup/server-data.tgz" | grep -x './omnigent.db' &&
+   cp -Rp "${XDG_STATE_HOME:-$HOME/.local/state}/paddock/omnigent" "$HOME/paddock-omnigent-backup/state" &&
+   ls "$HOME/paddock-omnigent-backup/state/account.json" &&
+   touch "$HOME/paddock-omnigent-backup/complete" && echo 'backup complete'
    ```
 
-6. Confirm that the backup holds the database and the account:
+   Expected: the last line is `backup complete`. Go to "Install the branch". **If it isn't,
+   stop here and paste the output.** Before you use paddock again, start the server you
+   stopped:
 
    ```bash
-   tar tzf "$HOME/paddock-omnigent-backup/server-data.tgz" | grep omnigent.db
-   ls "$HOME/paddock-omnigent-backup/state/account.json"
+   docker start paddock-server-omnigent
    ```
 
-   Expected: the first command lists `./omnigent.db`, and the second prints the file's path.
-   If either fails, stop here and paste the output.
+7. Only if step 4 sent you here, back up paddock's Omnigent state alone:
+
+   ```bash
+   mkdir -m 700 "$HOME/paddock-omnigent-backup" &&
+   cp -Rp "${XDG_STATE_HOME:-$HOME/.local/state}/paddock/omnigent" "$HOME/paddock-omnigent-backup/state" &&
+   ls "$HOME/paddock-omnigent-backup/state/account.json" &&
+   touch "$HOME/paddock-omnigent-backup/complete" && echo 'backup complete'
+   ```
+
+   Expected: the last line is `backup complete`. If it isn't, stop here and paste the output.
 
 The backup holds passwords, tokens and any secret you gave `omnigent setup`. Keep it private,
 and delete it once this branch has been released and works for you:
-`rm -r "$HOME/paddock-omnigent-backup"`.
+`rm -r "$HOME/paddock-omnigent-backup"`. If the upgrade fails, see "Restore the backup".
 
-**Paste back:** the output of steps 1 to 3 and 6.
+**Paste back:** the output of every step you ran.
 
 ### Install the branch
 
@@ -267,6 +310,9 @@ other checks depend on this one.
 
 Sends 1 message. The docs don't say whether this works, so either answer is useful.
 
+This check also signs Claude Code in, which every later check needs. An agent that may not
+send messages follows every step but 4, and reports this check as not run.
+
 1. Confirm that setup has never written the shared config. This command must list no
    `config.yaml`. If it lists one, skip to check 3 and say so: this check can't be run.
 
@@ -297,7 +343,8 @@ any request for setup word for word, and the output of step 6.
 
 ## 3. The first client registers one host, or keeps an old one
 
-Sends no messages. If you skipped check 2, start a client and type `/exit` first.
+Sends no messages. If check 2 sent you here, first start a client, sign in as check 2's
+steps 2 and 3 say, and type `/exit`.
 
 ```bash
 cat "$STATE/runs/1.host.json"; echo
@@ -343,7 +390,7 @@ paddock --agent=omnigent-claude --image=paddock-omnigent-claude:checks -- --resu
 
 ## 5. The server's clock doesn't cost a new run its hint
 
-Sends no messages. A new run loses its hint if the clock in Docker Desktop's virtual
+Needs check 4. Sends no messages. A new run loses its hint if the clock in Docker Desktop's virtual
 machine is behind your Mac's.
 
 ```bash
@@ -392,7 +439,7 @@ you entered a secret (not the secret).
 
 ## 7. A second project sees the same setup
 
-Sends no messages.
+Needs the `config.yaml` that check 6 listed in `config/`. Sends no messages.
 
 1. Compare the config a client in the second project sees with the one on your host:
 
@@ -479,13 +526,14 @@ Sends 2 messages.
 
 Expected: Claude Code replies `pukeko`, and the second run ends with the same hint as the
 first. A resumed run has no `Resume with:` line from Omnigent. The message on screen in
-step 4 is the stronger proof: `pukeko` alone proves nothing if check 10's step 2 fails.
+step 4 is the stronger proof: `pukeko` alone proves nothing if check 10's step 2 fails or
+wasn't run.
 
 **Paste back:** both hints, whether the earlier message was on screen, and the reply.
 
 ## 10. A conversation resumes from another run directory
 
-Sends 2 messages. ADR 030's decision on resuming depends on this check. Stay in the first
+Needs check 9's hint. Sends 2 messages. ADR 030's decision on resuming depends on this check. Stay in the first
 project throughout.
 
 1. In terminal 1, start a new client, so that it holds `runs/1`:
@@ -560,7 +608,7 @@ and which messages step 7 showed.
 
 ## 12. A lost identity file adds no host
 
-Sends no messages. **This check permanently replaces the ID of your real host `paddock-2`**,
+Needs `runs/2.host.json`, which check 8 creates. Sends no messages. **This check permanently replaces the ID of your real host `paddock-2`**,
 and moves its conversations to the new ID. Skip it if you don't want that.
 
 1. In terminal 1, start a client and leave it open, so that it holds `runs/1`:
@@ -635,7 +683,7 @@ conversations listed.
 
 ## 14. Optional: resume from a different project
 
-Sends no messages. The docs tell users to resume in the original project. This check
+Needs check 9's hint. Sends no messages. The docs tell users to resume in the original project. This check
 records what Omnigent offers when they don't.
 
 **Don't choose "Move conversation to …".** It may be highlighted already, so pressing Enter
@@ -670,8 +718,45 @@ rm -r "$HOME/paddock-omnigent-checks"
 docker image rm paddock-omnigent-claude:checks
 ```
 
-Then close the terminals, which still have the checks' settings. If your own config has an
-`[agents.omnigent.server]` table, also run `docker rm -f paddock-server-omnigent`: your next
-run creates the server again with your settings.
+Then close the terminals, which still have the checks' settings.
+
+The server is still running with the checks' settings. If your own config has an
+`[agents.omnigent.server]` table, `docker rm -f paddock-server-omnigent` makes your next run
+create the server again with yours. **Run it only if both of these hold:**
+
+- the paddock you use every day is this branch or later;
+- your config sets no server `image` older than `v0.26.0`.
+
+The upgrade is one-way: an older server refuses the upgraded database.
 
 The shared setup, your sign-in, the hosts, the conversations and the backup stay.
+
+## Restore the backup
+
+**Only a person may do this, and only if the upgrade fails.** It deletes everything the
+server has stored since the backup. Step 2's command was tested on scratch volumes, never
+on a real Omnigent database. You need the full backup, with a `server-data.tgz`.
+
+1. Quit every client, then remove the server. Its data stays in the volume:
+
+   ```bash
+   docker rm -f paddock-server-omnigent
+   ```
+
+2. Empty the volume and unpack the backup into it. Unpacking over the newer files isn't
+   enough: a newer `omnigent.db-wal` would stay beside the old database.
+
+   ```bash
+   docker run --rm -v paddock-server-omnigent-data:/data -v "$HOME/paddock-omnigent-backup:/backup:ro" busybox:1.36 sh -c 'tar tzf /backup/server-data.tgz >/dev/null && find /data -mindepth 1 -delete && tar xzf /backup/server-data.tgz -C /data' && echo restored
+   ```
+
+   Expected: `restored`. If it isn't printed, don't start paddock.
+
+3. Put back the account's password, which must match the restored database:
+
+   ```bash
+   cp -p "$HOME/paddock-omnigent-backup/state/account.json" "${XDG_STATE_HOME:-$HOME/.local/state}/paddock/omnigent/account.json"
+   ```
+
+4. From then on, start only the paddock you used before the checks. This branch would
+   upgrade the database again.
