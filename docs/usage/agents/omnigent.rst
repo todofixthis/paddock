@@ -87,18 +87,43 @@ build with ``Unknown agent: omnigent-claude``. Set the project's own:
    dockerfile = "~/src/paddock/images/omnigent-claude.Dockerfile"
 
 To choose model providers and credentials for Omnigent itself, run its setup in a
-client's container, from a project that uses this agent:
+client's container. Quit every other client first, since two that write the config at the
+same time can lose a change. Then, in a project whose config chooses this agent:
 
 .. code:: bash
 
    paddock omnigent setup
 
-``paddock omni setup`` does the same. Setup writes your choices to ``config.yaml``, and
-any secret you give it to ``secrets.json``, in a :ref:`config directory
-<usage/agents/omnigent:Signing in and where state lives>` that every client shares. You
-run it once: it applies to every later run, in every project. If you ran setup with a
-paddock that kept Omnigent's config in each run directory, run it once more after you
-upgrade.
+If you choose the agent by flags, pass them here too:
+
+.. code:: bash
+
+   paddock --agent=omnigent-claude --image=paddock-omnigent-claude:latest omnigent setup
+
+``omni setup`` in place of ``omnigent setup`` does the same. Setup writes your choices
+to ``config.yaml``, and any secret you give it to ``secrets.json``, in a :ref:`config
+directory <usage/agents/omnigent:Signing in and where state lives>` that every client
+shares. You run it once: it applies to every later run, in every project.
+
+.. warning::
+
+   **A browser sign-in that returns to** ``localhost`` **can't finish**
+
+   The client's container publishes no ports, so your browser can't reach the address the
+   provider sends it back to. Where the provider takes an API key or a token, give setup
+   that instead.
+
+paddock 2.0.0b1 kept Omnigent's config in each run directory, and later versions don't
+copy it across. If you are upgrading from 2.0.0b1:
+
+1. Rebuild the client's image. One built for 2.0.0b1 has no ``omni`` command.
+2. If you had run ``omnigent setup``, run it once more.
+3. If you want to delete the ``config.yaml`` and ``secrets.json`` the old setup left in
+   ``runs/<n>/``, wait until a run has used that directory. paddock takes the directory's
+   host ID from the old ``config.yaml`` on that run. The files stay there until you delete
+   them.
+
+Your conversations and your Claude Code sign-in are kept.
 
 ``paddock --dry-run``, in the project, checks the config without starting anything and
 prints the commands a real run would execute: the server's, unless a server is already
@@ -203,8 +228,8 @@ credential files with mode ``0600``:
 Each run signs in to the server from the host, through its loopback port, with the
 password in ``account.json``, and writes the token it gets into its run directory. The
 token lasts eight hours, and comes with a refresh token, good for up to thirty days,
-that the client uses by itself. Anything running as you on the host can read these
-files.
+that the client uses by itself. Anything running as you on the host can read
+``account.json`` and the ``auth_tokens.json`` paddock writes.
 
 A run takes the lowest-numbered run directory that no other paddock process holds and no
 running container mounts, so the directories number as many as the most runs you have
@@ -258,7 +283,8 @@ across, as long as ``account.json`` is intact.
 The server publishes port 8000 on your machine's loopback address only, at a port Docker
 assigns; each run logs it as ``Server: omnigent (http://127.0.0.1:<port>)``. Omnigent's
 web interface is at that address; ``docker port paddock-server-omnigent 8000`` prints it
-again. Sign in as ``paddock`` with the password in ``account.json``. To fix the port, set it and recreate the server:
+again. Sign in as ``paddock`` with the password in ``account.json``. To fix the port, set
+it and recreate the server:
 
 .. code:: toml
 
@@ -298,8 +324,8 @@ The client's image
 The client's :ref:`image <usage-configuration-image>` needs ``omnigent`` and ``claude``
 on its ``PATH``, with tmux, which Omnigent runs Claude Code in, and git. The bundled
 Dockerfile installs all four whatever its ``AGENT`` argument says, each at the version
-its build arguments pin, and links Omnigent's other name, ``omni``, onto the ``PATH``; see `Docker Image
-<https://phx-paddock.readthedocs.io/en/latest/#docker-image>`__.
+its build arguments pin, and links Omnigent's other name, ``omni``, onto the ``PATH``;
+see `Docker Image <https://phx-paddock.readthedocs.io/en/latest/#docker-image>`__.
 
 paddock sets these variables in the client:
 
@@ -334,8 +360,9 @@ Both follow the ``--server`` flag paddock adds:
    extra_args = ["--example"]
 
 ``paddock`` then runs ``omnigent claude --server http://paddock-server-omnigent:8000
---example``, where ``--example`` stands for an argument of Omnigent's. See :ref:`agents.\<name>.extra_args
-<usage-configuration-agentsnameextra_args>` for how sources combine.
+--example``, where ``--example`` stands for an argument of Omnigent's. See
+:ref:`agents.\<name>.extra_args <usage-configuration-agentsnameextra_args>` for how
+sources combine.
 
 Do not mount anything at ``/root/.claude``, ``/root/.omnigent`` or
 ``/root/.omnigent-config``. paddock mounts Claude Code's config volume, the run directory
@@ -366,9 +393,13 @@ that resumes it:
 
 The flags before ``--`` are the ones you typed, so ``--agent`` is missing when your config
 chooses the agent; see :ref:`Markers and the resume hint <usage/configuration:Markers and
-the resume hint>`. Run the command in the project the conversation was started in: Claude
-Code exits when asked to resume a session from another directory. The run may take any run
-directory.
+the resume hint>`. The run that resumes a conversation may take a different run directory
+from the one that started it. That is untested for a conversation that holds messages.
+
+Run the command in the project the conversation was started in: Claude Code exits when
+asked to resume a session from another directory. In another project, Omnigent may first
+offer to move the conversation there. Choose **Leave**, which cancels the resume, and run
+the command in the original project.
 
 Your arguments decide which conversation the hint names. Those in ``extra_args`` count as
 well as those after ``--``, but not any after a second ``--``, which Omnigent passes to
@@ -381,6 +412,12 @@ Claude Code. There are two cases:
   that ID, even if you used ``/clear`` during the run. A run started from paddock's own
   hint therefore ends with the same hint.
 
+To continue a conversation without its ID, run paddock with your usual flags and
+``-- --resume``, and choose from Omnigent's picker. Use it to return to the newest
+conversation after ``/clear`` in a run you resumed by ID. The picker lists only the
+conversations of one host, the one this run's run directory registers as, so it can miss
+one you started while another client was open.
+
 When you quit a new conversation, Omnigent prints a resume command of its own first,
 ``omnigent claude --server <URL> --resume <ID>``. Don't run it on your host: its URL works
 only inside a container on the server's network. If paddock then prints no hint, use the
@@ -390,15 +427,17 @@ flags.
 Some runs :ref:`never get a hint <usage/configuration:Markers and the resume hint>`,
 whatever the agent. paddock also prints none in these cases:
 
-- **You chose from Omnigent's picker**, which ``--resume`` opens when you give it no ID.
-  The picker lists only the conversations of the run directory this run took, so use an
-  ID to resume any other.
+- **You chose from Omnigent's picker**, with ``--resume`` or ``-r`` and no ID.
 - **You passed more than one of these flags**, or joined the ID to ``-r``, as in
   ``-r<ID>``.
 - **The run started more than one conversation** other than with ``/clear``, for example
   because you started another on its host from the server's web interface.
+- **The server shows no conversation started during the run.** The client stopped before
+  it started one, or the server's clock is behind your machine's, which can happen on
+  Docker Desktop.
 - **The server can't confirm the conversation.** It has stopped, doesn't answer, refuses
   the password in ``account.json``, or has no conversation with the ID you gave.
+- ``account.json`` **is missing or unreadable**, so paddock can't sign in to ask.
 
 Removing everything
 -------------------
@@ -412,9 +451,9 @@ Quit every client first, since a running one holds the config volume. Then:
    docker network rm paddock-server-omnigent
    # The server's database, and Claude Code's config with your sign-in
    docker volume rm paddock-server-omnigent-data paddock-client-claude-config
-   # The account's password, the run directories, and the shared config with the secrets
-   # you gave omnigent setup. If XDG_STATE_HOME is set, they are under
-   # "$XDG_STATE_HOME/paddock/omnigent" instead
+   # The account's password, the run directories and their host identity files, and the
+   # shared config with the secrets you gave omnigent setup. If XDG_STATE_HOME is set,
+   # they are under "$XDG_STATE_HOME/paddock/omnigent" instead
    rm -rf ~/.local/state/paddock/omnigent
    # The images: the client's, under the tag you built, and the server's
    docker image rm paddock-omnigent-claude:latest
