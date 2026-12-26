@@ -113,17 +113,50 @@ shares. You run it once: it applies to every later run, in every project.
    provider sends it back to. Where the provider takes an API key or a token, give setup
    that instead.
 
-paddock 2.0.0b1 kept Omnigent's config in each run directory, and later versions don't
-copy it across. If you are upgrading from 2.0.0b1:
+If you used this agent with paddock 2.0.0b1, its server and client images hold an older
+Omnigent, and its setup went to a single run directory. After you upgrade paddock:
 
-1. Rebuild the client's image. One built for 2.0.0b1 has no ``omni`` command.
-2. If you had run ``omnigent setup``, run it once more.
-3. If you want to delete the ``config.yaml`` and ``secrets.json`` the old setup left in
-   ``runs/<n>/``, wait until a run has used that directory. paddock takes the directory's
-   host ID from the old ``config.yaml`` on that run. The files stay there until you delete
-   them.
+1. Quit every client. This command lists any still running:
 
-Your conversations and your Claude Code sign-in are kept.
+   .. code:: bash
+
+      docker ps --filter name=omnigent-claude
+
+2. Remove the old server, which paddock never stops by itself. The next run creates one at
+   the new release:
+
+   .. code:: bash
+
+      docker rm -f paddock-server-omnigent
+
+   Your conversations, the server's account and your Claude Code sign-in are in Docker
+   volumes, which this command leaves alone. Keep ``account.json``, which holds the
+   account's password: the new server can't replace a lost one. See :ref:`The server and
+   its web interface <usage/agents/omnigent:The server and its web interface>`.
+
+3. In your checkout of paddock, check out the tag of the version you installed, which
+   ``paddock --version`` prints, and rebuild the client's image. The old image has no
+   ``omni`` command.
+
+   .. code:: bash
+
+      git fetch --tags
+      git checkout <version>
+      docker build -t paddock-omnigent-claude:latest -f images/omnigent-claude.Dockerfile images
+
+4. If you had run ``omnigent setup``, run it once more, as above. paddock doesn't copy the
+   old config across.
+
+The old setup's ``config.yaml`` and ``secrets.json`` stay in
+``~/.local/state/paddock/omnigent/runs/<n>/``, or in
+``$XDG_STATE_HOME/paddock/omnigent/runs/<n>/`` if that variable is set, until you delete
+them:
+
+- Delete ``secrets.json`` once you have run setup again.
+- Keep ``config.yaml`` until ``runs/<n>.host.json`` exists beside the directory. paddock
+  takes the host ID from the old file when it writes that one.
+
+Under rootful Docker on Linux, deleting them may need ``sudo``.
 
 ``paddock --dry-run``, in the project, checks the config without starting anything and
 prints the commands a real run would execute: the server's, unless a server is already
@@ -311,8 +344,7 @@ when the database is created, and paddock mints a new one with each container.
 
 Run the printed command. It cuts every running client off and discards the server's own
 data: its accounts and its session records. The next run creates a new server and
-account. Your Claude Code
-sign-in is in the other volume, and survives.
+account. Your Claude Code sign-in is in the other volume, and survives.
 
 For the other messages a run can stop with, see :ref:`Agent servers
 <usage/configuration:Agent servers>` under Troubleshooting in the configuration
@@ -417,6 +449,10 @@ To continue a conversation without its ID, run paddock with your usual flags and
 conversation after ``/clear`` in a run you resumed by ID. The picker lists only the
 conversations of one host, the one this run's run directory registers as, so it can miss
 one you started while another client was open.
+
+If a conversation is missing from the picker, quit the other clients and try again: the
+run then takes ``runs/1``. If you started the conversation while another client was open,
+try again with one other client open, so that the run takes ``runs/2``.
 
 When you quit a new conversation, Omnigent prints a resume command of its own first,
 ``omnigent claude --server <URL> --resume <ID>``. Don't run it on your host: its URL works
