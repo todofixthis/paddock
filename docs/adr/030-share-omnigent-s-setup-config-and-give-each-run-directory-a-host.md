@@ -185,14 +185,16 @@ These belong to `omnigent claude`:
   took. Resuming by ID, as the hint does, is not limited this way.
 - A conversation should be resumed from the project it was started in. Claude Code exits
   when it resumes a session from another directory. Omnigent guards against that by
-  recording each conversation's launch directory under `~/.omnigent/claude-native/`, and
-  offering on resume to switch to it. That record stays in the run directory that created
-  the conversation, so a resume from another one gets no offer. Sharing the record between
-  runs wouldn't help, since a run in another project doesn't have the original directory
-  mounted. A hint run in the same project doesn't need the offer, since paddock mounts the
-  project at its own path. Omnigent's cache of attachments is per run directory too, and
-  is rebuilt from the server's copies. All of this was read in omnigent 0.26.0's source,
-  not probed.
+  recording each conversation's launch directory under `~/.omnigent/claude-native/`. On a
+  resume from another directory, it offers to switch to the recorded one if that exists.
+  If it doesn't, as in a paddock container for another project, Omnigent offers to move
+  the conversation to the current directory or to leave. That record stays in the run
+  directory that created the conversation, so a resume from another one gets no offer.
+  Sharing the record between runs wouldn't let a run in another project switch, since it
+  doesn't have the original directory mounted. A hint run in the same project doesn't need
+  the offer, since paddock mounts the project at its own path. Omnigent's cache of
+  attachments is per run directory too, and is rebuilt from the server's copies. All of
+  this was read in omnigent 0.26.0's source, not probed.
 - A run that started several conversations on its host by some means other than `/clear`
   gets no hint.
 - A conversation's creation time comes from the server's clock, and the run's start from
