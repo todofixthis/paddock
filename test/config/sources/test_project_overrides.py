@@ -19,6 +19,7 @@ def _ctx(tmp_path: Path, user_path: Path) -> ConfigContext:
         dry_run=False,
         image=None,
         network=None,
+        paddock_args=[],
         quiet=False,
         volumes={},
         workdir=None,

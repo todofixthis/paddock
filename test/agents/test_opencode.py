@@ -1,20 +1,27 @@
 import base64
+import re
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+from pytest_mock import MockerFixture
 
-from paddock.agents import agent_registry
+from paddock.agents import FinishedRun, agent_registry
+from paddock.agents.http import LoopbackClient
 from paddock.agents.opencode import OpenCodeAgent, OpenCodeServer
 from paddock.agents.pairing import AgentPairing
 from paddock.agents.servers import ServerConnection, server_registry
 from paddock.cli import parse_args
+from paddock.config.errors import PaddockEnvironmentError
 from paddock.config.filters import VolumeSpec
 from paddock.config.loader import ConfigLoader
 
 SECRET = "s3cr3t-s3cr3t"
+
+# A session ID in the form OpenCode generates for itself.
+SESSION_ID = "ses_4f1c2b7aZ9"
 
 
 class _Info(BaseHTTPRequestHandler):
@@ -207,3 +214,200 @@ def test_choosing_the_client_brings_its_server(tmp_path: Path) -> None:
     assert resolved.server_settings is not None
     pairing = AgentPairing.resolve(resolved.agent_key, resolved.server_key)
     assert pairing.is_paired
+
+
+def _finished_run(connection: ServerConnection | None) -> FinishedRun:
+    """A finished run paired with ``connection``, for ``get_resume_args``."""
+    return FinishedRun(
+        agent_args=(), connection=connection, started_at=0.0, workdir=Path("/work")
+    )
+
+
+@pytest.mark.parametrize(
+    "user_args",
+    [
+        [],
+        ["--auto"],
+        ["-p", "models"],
+        ["-p", ""],
+        ["--prompt", "say hi"],
+        ["--prompt="],
+        ["--prompt=say hi"],
+        ["--auto", "-p", "a", "--auto", "-p", "b"],
+    ],
+)
+def test_run_args_pass_a_fresh_session_id(user_args: list[str]) -> None:
+    """Interface flags give a new ID; a prompt's value is no subcommand."""
+    args = OpenCodeAgent().get_run_args(user_args)
+
+    assert args[0] == "-s"
+    assert re.fullmatch(r"ses_[0-9a-f]{32}", args[1])
+    assert len(args) == 2
+
+
+@pytest.mark.parametrize(
+    "user_args",
+    [
+        ["-s", "x"],
+        ["--session=x"],
+        ["-c"],
+        ["--continue"],
+        ["models"],
+        ["run", "hi"],
+        ["--auto", "models"],
+        ["some/dir"],
+        ["--version"],
+        ["--unknown"],
+        ["-p"],
+        ["-p", "-c"],
+        ["-p", "a", "-p"],
+    ],
+)
+def test_run_args_add_nothing_for_any_other_argument(user_args: list[str]) -> None:
+    """Any other argument gives [], since -s ahead of a subcommand fails."""
+    assert OpenCodeAgent().get_run_args(user_args) == []
+
+
+def test_resume_args_name_the_session_once_the_server_has_it(
+    mocker: MockerFixture,
+) -> None:
+    """A 200 from /api/session/<id> gives ["-s", id]."""
+    agent = OpenCodeAgent()
+    session_id = agent.get_run_args([])[1]
+    request = mocker.patch.object(
+        LoopbackClient, "request", return_value=(200, {"data": {"id": session_id}})
+    )
+
+    resume_args = agent.get_resume_args(_finished_run(_connection("http://host:1")))
+
+    assert resume_args == ["-s", session_id]
+    token = base64.b64encode(f"opencode:{SECRET}".encode()).decode()
+    request.assert_called_once_with(
+        "GET",
+        f"http://host:1/api/session/{session_id}",
+        headers={"Authorization": f"Basic {token}"},
+    )
+
+
+def test_resume_args_are_none_when_no_message_was_sent(mocker: MockerFixture) -> None:
+    """A 404 gives None: the first message is what creates the session."""
+    agent = OpenCodeAgent()
+    session_id = agent.get_run_args([])[1]
+    # The body names the session, so only the status can give None.
+    mocker.patch.object(
+        LoopbackClient, "request", return_value=(404, {"data": {"id": session_id}})
+    )
+
+    run = _finished_run(_connection("http://host:1"))
+    assert agent.get_resume_args(run) is None
+
+
+@pytest.mark.parametrize(
+    "user_args",
+    [
+        ["-s", SESSION_ID],
+        ["--session", SESSION_ID],
+        [f"--session={SESSION_ID}"],
+        ["--auto", "-s", SESSION_ID, "-p", "hi"],
+    ],
+)
+def test_resume_args_repeat_a_session_id_the_user_passed(
+    mocker: MockerFixture, user_args: list[str]
+) -> None:
+    """A session flag naming an ID adds nothing and is hinted again."""
+    request = mocker.patch.object(
+        LoopbackClient, "request", return_value=(200, {"data": {"id": SESSION_ID}})
+    )
+    agent = OpenCodeAgent()
+
+    assert agent.get_run_args(user_args) == []
+    run = _finished_run(_connection("http://host:1"))
+    assert agent.get_resume_args(run) == ["-s", SESSION_ID]
+    assert request.call_args.args == (
+        "GET",
+        f"http://host:1/api/session/{SESSION_ID}",
+    )
+
+
+@pytest.mark.parametrize(
+    "user_args",
+    [
+        ["-c"],
+        ["-s"],
+        ["-s", ""],
+        ["-s", "ses_a/../b"],
+        ["-s", "ses_a?x"],
+        ["-s", "ses_a\n"],
+        ["-s", "other"],
+        ["-s", SESSION_ID, "-s", SESSION_ID],
+        ["-c", "-s", SESSION_ID],
+        ["-s", SESSION_ID, "models"],
+    ],
+)
+def test_resume_args_are_none_when_the_users_session_is_unclear(
+    mocker: MockerFixture, user_args: list[str]
+) -> None:
+    """Arguments not naming one valid ID clear any stored; no request goes."""
+    request = mocker.patch.object(LoopbackClient, "request")
+    agent = OpenCodeAgent()
+    agent.get_run_args([])
+
+    assert agent.get_run_args(user_args) == []
+    run = _finished_run(_connection("http://host:1"))
+    assert agent.get_resume_args(run) is None
+    request.assert_not_called()
+
+
+def test_resume_args_are_none_when_the_server_lacks_the_users_session(
+    mocker: MockerFixture,
+) -> None:
+    """A 404 for a session ID the user passed gives None."""
+    # The body names the session, so only the status can give None.
+    mocker.patch.object(
+        LoopbackClient, "request", return_value=(404, {"data": {"id": SESSION_ID}})
+    )
+    agent = OpenCodeAgent()
+    agent.get_run_args(["-s", SESSION_ID])
+
+    run = _finished_run(_connection("http://host:1"))
+    assert agent.get_resume_args(run) is None
+
+
+def test_resume_args_are_none_when_the_server_cannot_be_reached(
+    mocker: MockerFixture,
+) -> None:
+    """A PaddockEnvironmentError gives None, not an exception."""
+    mocker.patch.object(
+        LoopbackClient, "request", side_effect=PaddockEnvironmentError("refused")
+    )
+    agent = OpenCodeAgent()
+    agent.get_run_args([])
+
+    run = _finished_run(_connection("http://host:1"))
+    assert agent.get_resume_args(run) is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [None, [], "ses_1", {}, {"data": None}, {"data": []}, {"data": {"id": "ses_1"}}],
+)
+def test_resume_args_are_none_for_an_unexpected_body(
+    mocker: MockerFixture, body: object
+) -> None:
+    """A 200 not naming this session gives None, as for OpenCode's HTML page."""
+    mocker.patch.object(LoopbackClient, "request", return_value=(200, body))
+    agent = OpenCodeAgent()
+    agent.get_run_args([])
+
+    run = _finished_run(_connection("http://host:1"))
+    assert agent.get_resume_args(run) is None
+
+
+def test_resume_args_are_none_without_a_connection(mocker: MockerFixture) -> None:
+    """An unpaired run has no server to ask."""
+    request = mocker.patch.object(LoopbackClient, "request")
+    agent = OpenCodeAgent()
+    agent.get_run_args([])
+
+    assert agent.get_resume_args(_finished_run(None)) is None
+    request.assert_not_called()

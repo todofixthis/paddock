@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
@@ -11,6 +12,23 @@ from paddock.config.filters import VolumeSpec
 agent_registry: EntryPointClassRegistry["BaseAgent"] = EntryPointClassRegistry(
     "paddock.agents"
 )
+
+
+@dataclass(frozen=True)
+class FinishedRun:
+    """What a client's :meth:`BaseAgent.get_resume_args` knows of its run."""
+
+    agent_args: tuple[str, ...]
+    """The configured ``extra_args``, then the user's arguments after ``--``."""
+
+    connection: ServerConnection | None
+    """The paired server's connection; ``None`` for a client not paired."""
+
+    started_at: float
+    """Unix time taken just before the client's container started."""
+
+    workdir: Path
+    """The run's resolved working directory."""
 
 
 class BaseAgent(ABC):
@@ -111,3 +129,43 @@ class BaseAgent(ABC):
             by host path or volume name.
         """
         return {}
+
+    def get_run_args(self, agent_args: Sequence[str]) -> list[str]:
+        """
+        Arguments this client adds to its own command for one run (ADR 029).
+
+        Called once per run that has no replacement command, dry runs
+        included, as the client's command is built. Placed after any
+        :meth:`get_server_args` and before the configured ``extra_args``.
+        They are part of the command paddock prints.
+
+        Args:
+            agent_args: The configured ``extra_args``, then the user's
+                arguments after ``--``, so the client can leave out an
+                argument the user already chose.
+
+        Returns:
+            The arguments to add; none by default.
+        """
+        return []
+
+    def get_resume_args(self, run: FinishedRun) -> list[str] | None:
+        """
+        Arguments that resume the session this client's run used (ADR 029).
+
+        Called once after a real run's client exits; never on a dry run, or
+        after a run whose command was replaced. Paddock prints them after
+        ``paddock``, the user's own arguments and ``--``, as the last thing
+        it prints. Return ``None`` rather than raise when no session can be
+        named: paddock logs an exception as a warning and prints no hint.
+        Paddock waits for this hook before it exits, so give any network
+        lookup a timeout.
+
+        Args:
+            run: The finished run's arguments, connection, start time and
+                workdir.
+
+        Returns:
+            The resume arguments; ``None`` or an empty list for no hint.
+        """
+        return None

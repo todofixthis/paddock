@@ -85,8 +85,8 @@ class ProjectDirManager:
         place for manual review. A pre-existing directory is never removed.
 
         Note:
-            No ``OSError`` may escape: one raised here would replace the
-            ``SystemExit`` carrying the container's exit code.
+            No ``OSError`` may escape: one raised here would lose the
+            container's exit code.
         """
         if not self._created:
             return

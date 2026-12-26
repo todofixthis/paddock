@@ -280,6 +280,9 @@ Both follow the ``--server`` flag paddock adds:
 --example``, where ``--example`` stands for an argument of Omnigent's. See :ref:`agents.\<name>.extra_args
 <usage-configuration-agentsnameextra_args>` for how sources combine.
 
+paddock prints no :ref:`resume hint <usage/configuration:Markers and the resume hint>`
+after a run with this agent.
+
 Do not mount anything at ``/root/.omnigent`` or ``/root/.claude``. paddock mounts the
 run directory and the config volume there, and Docker refuses a :ref:`volumes
 <usage-configuration-volumes>` entry at either path as a duplicate, so the host's

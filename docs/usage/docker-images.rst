@@ -17,10 +17,17 @@ paddock prints the command before running it (unless ``--quiet``). Abridged:
 
 ``<command>`` is the agent's command (``claude`` for the ``claude`` agent, ``/bin/bash``
 for ``false``, ``opencode --server <url>`` for ``opencode``, ``omnigent claude --server
-<url>`` for ``omnigent-claude``). A run with a server also
-passes ``-e`` flags and a ``--network`` for the server's network. A command before
-``--`` replaces it (``paddock /bin/bash``); with none, arguments after ``--`` extend it
-(``paddock -- --continue`` runs ``claude --continue``). paddock never passes
+<url>`` for ``omnigent-claude``). A run with a server also passes ``-e`` flags and a
+``--network`` for the server's network.
+
+Most ``claude`` and
+``opencode`` runs also get a new session ID, as ``--session-id <ID>`` or ``-s <ID>``; see
+:ref:`Resuming a session <usage/agents/claude:Resuming a session>` for ``claude`` and
+:ref:`the same section <usage/agents/opencode:Resuming a session>` for ``opencode``.
+
+A command before ``--`` replaces ``<command>`` (``paddock /bin/bash``); with none,
+arguments after ``--`` extend it (``paddock -- --continue`` runs ``claude --continue``).
+paddock never passes
 ``--entrypoint``, so the image's own ``ENTRYPOINT``, if it has one, receives
 ``<command>`` as its arguments.
 
@@ -229,7 +236,8 @@ Troubleshooting
 paddock hangs with no output
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-paddock prints the ``docker run`` command, then nothing appears until you press ⌃C.
+paddock prints the ``docker run`` command and the start marker, such as ``▶️ paddock:
+claude started``, then nothing more appears until you press ⌃C.
 ``docker logs`` shows nothing either.
 
 The image's ``ENTRYPOINT`` is waiting before it runs the command. Images built for
