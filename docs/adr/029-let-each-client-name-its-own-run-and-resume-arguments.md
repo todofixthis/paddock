@@ -122,9 +122,10 @@ host and by `FinishedRun`'s start time.
 Claude Code gets a generated `--session-id` on every run. It skips that when the user's
 own arguments already choose a session (`--resume`, `-r`, `--continue`, `-c`,
 `--session-id`, `--from-pr`, `--teleport`, in either `--flag value` or `--flag=value`
-form), since a second session flag would conflict. It prints no hint when no transcript
-exists under the run's ID. The generated ID also precedes a subcommand, as in
-`paddock -- mcp list`, which Claude Code 2.1.345 accepts, so skipping known flags is
+form, or any single-dash argument with `c` or `r` among its leading letters, such as
+`-cp` or `-r<ID>`), since a second session flag would conflict. It prints no hint when
+no transcript exists under the run's ID. The generated ID also precedes a subcommand, as
+in `paddock -- mcp list`, which Claude Code 2.1.345 accepts, so skipping known flags is
 enough. A session-choosing flag that Claude Code adds later must join the skipped ones,
 or it conflicts with paddock's ID.
 

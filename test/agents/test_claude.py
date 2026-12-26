@@ -57,9 +57,21 @@ def _finished_run(tmp_path: Path) -> FinishedRun:
     return FinishedRun(agent_args=(), connection=None, started_at=0.0, workdir=tmp_path)
 
 
-def test_run_args_pass_a_fresh_session_id() -> None:
-    """get_run_args returns ["--session-id", <uuid4 string>]."""
-    args = ClaudeAgent().get_run_args([])
+@pytest.mark.parametrize(
+    "user_args",
+    [
+        [],
+        ["-p", "hi"],
+        ["-n", "my run"],
+        ["-d"],
+        ["-w"],
+        ["-v"],
+        ["--verbose", "fix it"],
+    ],
+)
+def test_run_args_pass_a_fresh_session_id(user_args: list[str]) -> None:
+    """Arguments choosing no session give ["--session-id", <uuid4 string>]."""
+    args = ClaudeAgent().get_run_args(user_args)
 
     assert args[0] == "--session-id"
     assert str(uuid.UUID(args[1], version=4)) == args[1]
@@ -148,6 +160,12 @@ def test_resume_args_repeat_a_session_id_the_user_passed(
         ["--from-pr", "12"],
         ["--teleport", SESSION_ID],
         ["-c"],
+        # Claude Code takes a short flag's value, or more short flags, in the
+        # same argument.
+        [f"-r{SESSION_ID}"],
+        ["-cp", "hi"],
+        ["-pc", "hi"],
+        ["-cp", "--resume", SESSION_ID],
     ],
 )
 def test_resume_args_are_none_when_the_users_session_is_unclear(

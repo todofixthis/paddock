@@ -68,11 +68,11 @@ whatever the agent. paddock also prints none in these cases:
   to resume.
 - **Your own arguments choose the session without settling its ID.** This applies to
   arguments in ``extra_args`` as well as after ``--``. They leave the ID open if they
-  include ``--continue``, ``-c``, ``--from-pr`` or ``--teleport``, more than one flag
-  that chooses a session, ``--fork-session`` beside such a flag, or ``--resume`` with no
-  value or with a session's name. To resume afterwards, run ``paddock -- --resume <ID>``
-  with your usual paddock flags, taking the ID from the resume command Claude Code
-  prints.
+  include ``--continue``, ``-c``, ``--from-pr`` or ``--teleport``, ``-c`` or ``-r``
+  joined to other text, as in ``-cp`` or ``-r<ID>``, more than one flag that chooses a
+  session, ``--fork-session`` beside such a flag, or ``--resume`` with no value or with a
+  session's name. To resume afterwards, run ``paddock -- --resume <ID>`` with your usual
+  paddock flags, taking the ID from the resume command Claude Code prints.
 - **paddock can't find the session on your host.** It looks for the session's transcript
   under ``~/.claude/projects``. It finds none if you mount another directory at
   ``/root/.claude/projects``, or if your user can't open the directory that holds the

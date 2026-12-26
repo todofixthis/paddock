@@ -6,7 +6,7 @@ from pathlib import Path
 from paddock.agents import BaseAgent, FinishedRun
 from paddock.config.filters import VolumeSpec
 
-# Claude Code's flags that choose which session a run uses, from its CLI
+# Claude Code's long flags that choose which session a run uses, from its CLI
 # reference (``claude --help``). A user argument naming one means paddock must
 # add no ``--session-id`` of its own.
 _SESSION_FLAGS = frozenset(
@@ -16,10 +16,15 @@ _SESSION_FLAGS = frozenset(
         "--resume",
         "--session-id",
         "--teleport",
-        "-c",
-        "-r",
     }
 )
+
+# ``-c`` and ``-r`` choose a session too, and Claude Code also reads them out of
+# a joined argument such as ``-cp`` or ``-r<ID>``. This also matches a value
+# joined to another flag, as in ``-nrefactor``: that costs the run only its
+# hint, where missing one fails the run, since Claude Code rejects
+# ``--session-id`` beside either flag.
+_SHORT_SESSION_FLAG_PATTERN = re.compile(r"-[A-Za-z]*[cr]")
 
 # The session flags whose value can be a session ID. Their short form takes no
 # ``=``: Claude Code reads the value of ``-r=<ID>`` as ``=<ID>``.
@@ -55,14 +60,26 @@ class ClaudeAgent(BaseAgent):
             ``["--session-id", <uuid4>]``, or ``[]`` when an argument already
             chooses a session.
         """
-        if any(arg.partition("=")[0] in _SESSION_FLAGS for arg in agent_args):
+        if any(self._chooses_session(arg) for arg in agent_args):
             self._session_id = self._find_named_session(agent_args)
             return []
         self._session_id = str(uuid.uuid4())
         return ["--session-id", self._session_id]
 
     @staticmethod
-    def _find_named_session(agent_args: Sequence[str]) -> str | None:
+    def _chooses_session(arg: str) -> bool:
+        """Report whether paddock must treat an argument as a session flag.
+
+        Args:
+            arg: One of the agent's arguments.
+        """
+        return (
+            arg.partition("=")[0] in _SESSION_FLAGS
+            or _SHORT_SESSION_FLAG_PATTERN.match(arg) is not None
+        )
+
+    @classmethod
+    def _find_named_session(cls, agent_args: Sequence[str]) -> str | None:
         """Find the session ID that the arguments name outright.
 
         Args:
@@ -73,12 +90,11 @@ class ClaudeAgent(BaseAgent):
             ``None`` when the arguments don't settle which session the run
             uses.
         """
-        flags = [arg.partition("=")[0] for arg in agent_args]
         # Claude Code gives a forked session a new ID, which paddock can't
         # know.
-        if "--fork-session" in flags:
+        if "--fork-session" in agent_args:
             return None
-        positions = [i for i, flag in enumerate(flags) if flag in _SESSION_FLAGS]
+        positions = [i for i, arg in enumerate(agent_args) if cls._chooses_session(arg)]
         if len(positions) != 1:
             return None
         position = positions[0]
@@ -96,8 +112,8 @@ class ClaudeAgent(BaseAgent):
         """Name the session once Claude Code has saved its transcript.
 
         Claude Code saves no transcript for a new session quit before its
-        first message, so there is nothing to resume. The transcript is found by
-        its ID under every project directory, rather than by deriving
+        first message, so there is nothing to resume. The transcript is found
+        by its ID under every project directory, rather than by deriving
         Claude Code's name for the workdir.
 
         Args:
