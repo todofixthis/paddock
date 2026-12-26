@@ -1,4 +1,5 @@
 import base64
+import re
 import uuid
 from collections.abc import Sequence
 
@@ -20,11 +21,20 @@ OPENCODE_USERNAME = "opencode"
 OPENCODE_FIXED_ENV = {"OPENCODE_DISABLE_AUTOUPDATE": "1"}
 
 # The arguments OpenCode's interface takes that leave the choice of session
-# to paddock. This is an allowlist, not a list of arguments to skip, because
-# OpenCode rejects ``-s`` ahead of a subcommand: a subcommand missing from a
-# skip list would fail the run, where one missing here only loses the hint.
+# to paddock. With _SESSION_FLAGS, this is an allowlist, not a list of
+# arguments to skip, because OpenCode rejects ``-s`` ahead of a subcommand: a
+# subcommand missing from a skip list would fail the run, where one missing
+# here only loses the hint.
 _INTERFACE_SWITCHES = frozenset({"--auto"})
 _INTERFACE_VALUE_FLAGS = frozenset({"--prompt", "-p"})
+
+# OpenCode's flags that name the session to open. ``-c`` and ``--continue``
+# are not among them: they open the last session, whose ID paddock can't tell.
+_SESSION_FLAGS = frozenset({"--session", "-s"})
+
+# A user's session ID goes into a request path, where one holding ``/`` or
+# ``?`` could reach another of the server's routes.
+_SESSION_ID_PATTERN = re.compile(r"ses[0-9A-Za-z_]*")
 
 
 class OpenCodeAgent(BaseAgent):
@@ -38,8 +48,8 @@ class OpenCodeAgent(BaseAgent):
     DEFAULT_SERVER = "opencode"
     PROTOCOL = OPENCODE_PROTOCOL
 
-    # The ID given to this run, or None when the run's arguments ruled one
-    # out or get_run_args has not run.
+    # The ID paddock or the user gave this run's session, or None when the
+    # run's arguments leave it unclear or get_run_args has not run.
     _session_id: str | None = None
 
     def get_command(self) -> list[str]:
@@ -72,52 +82,69 @@ class OpenCodeAgent(BaseAgent):
         return {**OPENCODE_FIXED_ENV, OPENCODE_PASSWORD_ENV: connection.secret}
 
     def get_run_args(self, agent_args: Sequence[str]) -> list[str]:
-        """Give the run a fresh session ID, so its hint can name it.
+        """Settle the run's session ID, so its hint can name it.
 
-        OpenCode creates the session under this ID at the first message.
+        An ID the user's arguments name is kept. When every argument leaves
+        the choice to paddock, the run gets a fresh one, and OpenCode creates
+        the session under it at the first message.
 
         Args:
             agent_args: The configured ``extra_args`` and the user's own
                 arguments.
 
         Returns:
-            ``["-s", "ses_<32 hex digits>"]``, or ``[]`` when any argument
-            is not a known interface flag; the ID is then not stored, so
-            no hint follows.
+            ``["-s", "ses_<32 hex digits>"]``, or ``[]`` when an argument
+            names a session or is not a known interface flag.
         """
         self._session_id = None
-        if not self._only_interface_flags(agent_args):
+        named_ids = self._find_named_sessions(agent_args)
+        if named_ids is None:
+            return []
+        if named_ids:
+            # OpenCode's choice between two session flags is unverified.
+            if len(named_ids) == 1 and _SESSION_ID_PATTERN.fullmatch(named_ids[0]):
+                self._session_id = named_ids[0]
             return []
         self._session_id = f"ses_{uuid.uuid4().hex}"
         return ["-s", self._session_id]
 
     @staticmethod
-    def _only_interface_flags(agent_args: Sequence[str]) -> bool:
-        """Report whether paddock can safely add ``-s`` to these arguments.
+    def _find_named_sessions(agent_args: Sequence[str]) -> list[str] | None:
+        """List the value of each session flag in these arguments.
 
         Args:
-            agent_args: The arguments that will follow ``-s``.
+            agent_args: The configured ``extra_args`` and the user's own
+                arguments.
 
         Returns:
-            Whether each one is a known interface flag or such a flag's
-            value.
+            The values, unchecked; an empty list means paddock can safely
+            add ``-s``. ``None`` when any argument is neither a known
+            interface flag, a session flag, nor such a flag's value.
         """
+        named_ids: list[str] = []
         remaining = iter(agent_args)
         for arg in remaining:
             if arg in _INTERFACE_SWITCHES or arg.startswith("--prompt="):
                 continue
-            if arg not in _INTERFACE_VALUE_FLAGS:
-                return False
+            if arg.startswith("--session="):
+                named_ids.append(arg.removeprefix("--session="))
+                continue
+            if arg not in _INTERFACE_VALUE_FLAGS | _SESSION_FLAGS:
+                return None
             # How OpenCode reads a value starting with ``-`` is unverified,
             # so one counts as missing, the same as no value at all.
-            if next(remaining, "-").startswith("-"):
-                return False
-        return True
+            value = next(remaining, "-")
+            if value.startswith("-"):
+                return None
+            if arg in _SESSION_FLAGS:
+                named_ids.append(value)
+        return named_ids
 
     def get_resume_args(self, run: FinishedRun) -> list[str] | None:
         """Name the session once OpenCode's server has it.
 
-        A run quit before its first message has no session to resume.
+        A new session quit before its first message was never created, so
+        there is nothing to resume.
 
         Args:
             run: The finished run.

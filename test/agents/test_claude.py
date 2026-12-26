@@ -7,6 +7,9 @@ from paddock.agents import FinishedRun
 from paddock.agents.claude import ClaudeAgent
 from paddock.config.filters import VolumeSpec
 
+# A session ID as Claude Code writes one: a UUID in lower case.
+SESSION_ID = "0d5c1f0e-6f0b-4c57-9d0a-3b1f6a52c7e4"
+
 
 def test_get_volumes_mounts_claude_json_when_present(tmp_path: Path) -> None:
     (tmp_path / ".claude.json").write_text("{}")
@@ -106,12 +109,63 @@ def test_resume_args_are_none_without_a_transcript(tmp_path: Path) -> None:
     assert agent.get_resume_args(_finished_run(tmp_path)) is None
 
 
-def test_resume_args_are_none_when_the_user_chose_a_session(
+@pytest.mark.parametrize(
+    "user_args",
+    [
+        ["--resume", SESSION_ID],
+        ["-r", SESSION_ID],
+        [f"--resume={SESSION_ID}"],
+        ["--session-id", SESSION_ID],
+        [f"--session-id={SESSION_ID}"],
+        ["--verbose", "--resume", SESSION_ID, "fix it"],
+        ["--resume", SESSION_ID.upper()],
+    ],
+)
+def test_resume_args_repeat_a_session_id_the_user_passed(
+    tmp_path: Path, user_args: list[str]
+) -> None:
+    """A lone session flag naming a UUID adds nothing and is hinted again."""
+    agent = ClaudeAgent()
+    _write_transcript(tmp_path, SESSION_ID)
+
+    assert agent.get_run_args(user_args) == []
+    assert agent.get_resume_args(_finished_run(tmp_path)) == ["--resume", SESSION_ID]
+
+
+@pytest.mark.parametrize(
+    "user_args",
+    [
+        ["--resume"],
+        ["--resume", "my session"],
+        ["--resume", "*"],
+        ["--resume", SESSION_ID.replace("-", "")],
+        # Claude Code reads the value of ``-r=<ID>`` as ``=<ID>``.
+        [f"-r={SESSION_ID}"],
+        ["--resume", SESSION_ID, "--fork-session"],
+        ["--fork-session", f"--resume={SESSION_ID}"],
+        ["--continue", "--resume", SESSION_ID],
+        ["--resume", SESSION_ID, "--resume", SESSION_ID],
+        ["--from-pr", "12"],
+        ["--teleport", SESSION_ID],
+        ["-c"],
+    ],
+)
+def test_resume_args_are_none_when_the_users_session_is_unclear(
+    tmp_path: Path, user_args: list[str]
+) -> None:
+    """Arguments not naming one session outright give no hint."""
+    agent = ClaudeAgent()
+    _write_transcript(tmp_path, SESSION_ID)
+
+    assert agent.get_run_args(user_args) == []
+    assert agent.get_resume_args(_finished_run(tmp_path)) is None
+
+
+def test_resume_args_are_none_when_the_users_session_has_no_transcript(
     tmp_path: Path,
 ) -> None:
-    """A user-chosen session means no hint, whatever other transcripts exist."""
+    """A session ID the user passed still needs a saved transcript."""
     agent = ClaudeAgent()
-    agent.get_run_args(["--resume", "x"])
-    _write_transcript(tmp_path, str(uuid.uuid4()))
+    agent.get_run_args(["--resume", SESSION_ID])
 
     assert agent.get_resume_args(_finished_run(tmp_path)) is None

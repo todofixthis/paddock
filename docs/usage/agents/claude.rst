@@ -57,16 +57,22 @@ one too, so its ``docker run`` command differs each time. When Claude Code exits
 prints the command that resumes that session, ending in ``-- --resume <ID>``; see
 :ref:`Markers and the resume hint <usage/configuration:Markers and the resume hint>`.
 
+If you name the session by its ID, with ``--resume``, ``-r`` or ``--session-id``,
+paddock prints the hint for that session. A run started from paddock's own hint
+therefore ends with the same hint.
+
 Some runs :ref:`never get a hint <usage/configuration:Markers and the resume hint>`,
 whatever the agent. paddock also prints none in these cases:
 
-- **You quit before your first message.** Claude Code has saved no session to resume.
-- **Your own arguments choose the session.** With ``--continue``, ``-c``, ``--from-pr``,
-  ``--resume``, ``-r``, ``--session-id`` or ``--teleport``, in ``extra_args`` or after
-  ``--``, paddock adds no ``--session-id``. A run started from paddock's own hint is one
-  of these: run the same command to resume it again. After any other, run ``paddock --
-  --resume <ID>`` with your usual paddock flags, taking the ID from the resume command
-  Claude Code prints.
+- **You quit a new session before your first message.** Claude Code has saved no session
+  to resume.
+- **Your own arguments choose the session without settling its ID.** This applies to
+  arguments in ``extra_args`` as well as after ``--``. They leave the ID open if they
+  include ``--continue``, ``-c``, ``--from-pr`` or ``--teleport``, more than one flag
+  that chooses a session, ``--fork-session`` beside such a flag, or ``--resume`` with no
+  value or with a session's name. To resume afterwards, run ``paddock -- --resume <ID>``
+  with your usual paddock flags, taking the ID from the resume command Claude Code
+  prints.
 - **paddock can't find the session on your host.** It looks for the session's transcript
   under ``~/.claude/projects``. It finds none if you mount another directory at
   ``/root/.claude/projects``, or if your user can't open the directory that holds the

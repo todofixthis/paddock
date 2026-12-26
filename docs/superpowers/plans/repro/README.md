@@ -119,8 +119,8 @@ no network, so this check is yours to run.
    last lines are `Resume with paddock, not the agent's own command:` and a
    `paddock -- --resume <uuid>` command with the same UUID. Run paddock's command
    through `uv run` (`uv run paddock -- --resume <uuid>`), and check Claude Code shows
-   the earlier conversation. Quitting that resumed run prints no paddock hint, since
-   your own `--resume` already chose the session.
+   the earlier conversation. Quit that resumed run: paddock's last two lines are the
+   same hint again, with the same UUID.
 
    If the two UUIDs differ, Claude Code ignored paddock's `--session-id`. If paddock's
    hint is missing, run step 5's `ls` on this host too. Either way, carry on with the
@@ -157,7 +157,7 @@ no network, so this check is yours to run.
 
 6. Paste back step 2's last lines, step 3's last lines from Claude Code's own
    `Resume this session with:` to paddock's command, whether the resumed run showed the
-   earlier conversation and printed no hint on exit, the results of both commands in
+   earlier conversation, its own last two lines, the results of both commands in
    step 4, and step 5's output for each host, naming which host each came from.
 
 # Checking OpenCode's session ID and resume hint (issue #124)
@@ -213,8 +213,8 @@ network, so this check is yours to run.
    uv run paddock --agent=opencode -- -s ses_<id>
    ```
 
-   Expected: OpenCode shows the earlier conversation. Quit it: paddock prints no hint,
-   since your own `-s` already chose the session.
+   Expected: OpenCode shows the earlier conversation. Quit it: paddock's last two lines
+   are the same hint again, with the same ID.
 
 5. Run a subcommand. It must list the models, with no hint and no `-s` in the printed
    client command.
@@ -227,6 +227,6 @@ network, so this check is yours to run.
    have. Report it in step 6.
 
 6. Paste back step 2's last lines, step 3's last lines from the banner to paddock's
-   command, whether step 4 showed the earlier conversation and printed no hint on exit,
-   and step 5's printed client command and last lines. Say which host you ran them on,
+   command, whether step 4 showed the earlier conversation, step 4's last two lines, and
+   step 5's printed client command and last lines. Say which host you ran them on,
    and the version `docker run --rm paddock-opencode:latest opencode --version` prints.

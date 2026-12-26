@@ -260,6 +260,10 @@ included. When you quit, paddock prints the command that resumes that session, e
 ``-- -s ses_<ID>``; see :ref:`Markers and the resume hint <usage/configuration:Markers
 and the resume hint>`.
 
+If you name the session yourself, with ``-s <ID>`` or ``--session <ID>``, paddock prints
+the hint for that session. A run started from paddock's own hint therefore ends with the
+same hint.
+
 OpenCode prints a resume command of its own first, ``opencode -s ses_<ID>``. Don't run it
 on your host. The host's OpenCode normally has no such session, and if you :ref:`share
 its data directory <usage/agents/opencode:Sharing OpenCode's data with the host>`, the
@@ -270,16 +274,13 @@ paddock flags.
 Some runs :ref:`never get a hint <usage/configuration:Markers and the resume hint>`,
 whatever the agent. paddock also prints none in these cases:
 
-- **You quit before your first message.** OpenCode creates the session at the first
-  message, so there is none to resume.
-- **You passed any argument other than** ``--auto``, ``-p`` **or** ``--prompt``. paddock
-  then adds no ``-s``, because OpenCode rejects ``-s`` before a subcommand such as
-  ``session list``. Arguments in ``extra_args`` count too, so ``extra_args =
-  ["--continue"]`` turns the hint off for every run. If a prompt starts with ``-``,
-  write it as ``--prompt=<prompt>`` to keep the hint.
-- **You started the run from paddock's own hint**, or chose the session yourself with
-  ``-s`` or ``--continue``. The rule above covers these arguments too. To resume again
-  after a run started from the hint, run the same command.
+- **You quit a new session before your first message.** OpenCode creates the session at
+  the first message, so there is none to resume.
+- **You passed any argument other than** ``--auto``, ``-p``, ``--prompt`` **or one**
+  ``-s`` **or** ``--session``. paddock then adds no ``-s``, because OpenCode rejects
+  ``-s`` before a subcommand such as ``session list``. Arguments in ``extra_args`` count
+  too, so ``extra_args = ["--continue"]`` turns the hint off for every run. If a prompt
+  starts with ``-``, write it as ``--prompt=<prompt>`` to keep the hint.
 - **The server doesn't confirm the session.** paddock asks it once the client exits, and
   prints no hint if the server has stopped or is slow to answer.
 

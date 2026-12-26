@@ -481,7 +481,7 @@ The hint repeats the paddock flags you typed and leaves out everything you passe
 ``--``, which may have been a one-off prompt. It doesn't show the directory you ran
 paddock in or any ``PADDOCK_*`` variables, so run it from the same directory with the
 same variables set. If you switched sessions during the run, the hint still names the
-one paddock started, or doesn't print if you sent no message in that one.
+one the run started with, or doesn't print if that one was never saved.
 
 A run never gets a hint if it is a dry run, uses ``--quiet``, has a command in place of
 the agent's, or uses the ``false`` or ``omnigent-claude`` agent. For the other cases, see

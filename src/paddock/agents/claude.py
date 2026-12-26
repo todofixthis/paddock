@@ -1,3 +1,4 @@
+import re
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -20,19 +21,31 @@ _SESSION_FLAGS = frozenset(
     }
 )
 
+# The session flags whose value can be a session ID. Their short form takes no
+# ``=``: Claude Code reads the value of ``-r=<ID>`` as ``=<ID>``.
+_ID_FLAGS = frozenset({"--resume", "--session-id", "-r"})
+_ID_FLAG_PREFIXES = ("--resume=", "--session-id=")
+
+# ``--resume`` also takes a session's name or a search term, and only a UUID
+# is sure to be the name of the session's transcript.
+_SESSION_ID_PATTERN = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
 
 class ClaudeAgent(BaseAgent):
     AGENT_KEY = "claude"
 
-    # The ID given to this run, or None when the user chose a session or
-    # get_run_args has not run.
+    # The ID paddock or the user gave this run's session, or None when the
+    # run's arguments leave it unclear or get_run_args has not run.
     _session_id: str | None = None
 
     def get_command(self) -> list[str]:
         return ["claude"]
 
     def get_run_args(self, agent_args: Sequence[str]) -> list[str]:
-        """Give the run a fresh ``--session-id``, so its hint can name it.
+        """Settle the run's session ID, so its hint can name it.
+
+        An ID the user's arguments name is kept; with no session flag among
+        them, the run gets a fresh ``--session-id``.
 
         Args:
             agent_args: The configured ``extra_args`` and the user's own
@@ -40,20 +53,50 @@ class ClaudeAgent(BaseAgent):
 
         Returns:
             ``["--session-id", <uuid4>]``, or ``[]`` when an argument already
-            chooses a session; the ID is then not stored, so no hint follows.
+            chooses a session.
         """
-        self._session_id = None
-        for arg in agent_args:
-            if arg.partition("=")[0] in _SESSION_FLAGS:
-                return []
+        if any(arg.partition("=")[0] in _SESSION_FLAGS for arg in agent_args):
+            self._session_id = self._find_named_session(agent_args)
+            return []
         self._session_id = str(uuid.uuid4())
         return ["--session-id", self._session_id]
+
+    @staticmethod
+    def _find_named_session(agent_args: Sequence[str]) -> str | None:
+        """Find the session ID that the arguments name outright.
+
+        Args:
+            agent_args: Arguments holding at least one session flag.
+
+        Returns:
+            The ID in lower case, as Claude Code names its transcripts, or
+            ``None`` when the arguments don't settle which session the run
+            uses.
+        """
+        flags = [arg.partition("=")[0] for arg in agent_args]
+        # Claude Code gives a forked session a new ID, which paddock can't
+        # know.
+        if "--fork-session" in flags:
+            return None
+        positions = [i for i, flag in enumerate(flags) if flag in _SESSION_FLAGS]
+        if len(positions) != 1:
+            return None
+        position = positions[0]
+        arg = agent_args[position]
+        if arg in _ID_FLAGS:
+            value = next(iter(agent_args[position + 1 :]), "")
+        elif arg.startswith(_ID_FLAG_PREFIXES):
+            value = arg.partition("=")[2]
+        else:
+            return None
+        session_id = value.lower()
+        return session_id if _SESSION_ID_PATTERN.fullmatch(session_id) else None
 
     def get_resume_args(self, run: FinishedRun) -> list[str] | None:
         """Name the session once Claude Code has saved its transcript.
 
-        Claude Code saves no transcript for a run quit before its first
-        message, so there is nothing to resume. The transcript is found by
+        Claude Code saves no transcript for a new session quit before its
+        first message, so there is nothing to resume. The transcript is found by
         its ID under every project directory, rather than by deriving
         Claude Code's name for the workdir.
 
