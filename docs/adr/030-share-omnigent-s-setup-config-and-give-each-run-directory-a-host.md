@@ -52,6 +52,10 @@ These facts were read in omnigent 0.26.0's source:
   host, and the host's conversations move to the new ID.
 - A client that connects with a known ID under a new name renames its host. If another of
   the account's hosts already has that name, the server refuses the connection.
+- A client that resumes a conversation first checks the runner the conversation is bound
+  to. If that runner is online, the client reuses it and the host doesn't change. If it is
+  offline or cleared, the client launches a runner on its own host, and the server then
+  lists the conversation under that host.
 
 Checks on 2026-12-29 ran paddock itself at commit 91af8e1, with real containers on macOS:
 Docker Desktop 29.10.2, omnigent 0.26.0 and Claude Code 2.1.352. The machine had no earlier
@@ -67,7 +71,9 @@ Omnigent data. Each check ran once, and showed:
   recalled a codeword from it. A new conversation, open at the same time, didn't know the
   codeword.
 - After that resume, the server listed the conversation under `paddock-2`, the host that
-  resumed it. The probe's empty conversation had stayed under the host that created it.
+  resumed it. The probe's empty conversation had stayed under the host that created it. The
+  likely explanation is the runner: the run that started this conversation was over, while
+  the probe's runner was presumably still online.
 - After `/clear`, the resume hint named the new conversation.
 
 The checks didn't cover a 0.26.0 server opening a database that an older server wrote. Nor
@@ -206,9 +212,11 @@ These belong to `omnigent claude`:
   took. Since a resume can move a conversation to the host that resumed it, a conversation
   can leave the picker of the run directory that started it. Resuming by ID, as the hint
   does, is not limited this way.
-- If another run resumes a conversation while the run that started it is still open, the
-  server may list it under the other host by the time the first run ends. In that
-  case the first run finds no conversation of its own and gets no hint.
+- A run can lose its hint to another run that resumes its conversation, but only if the
+  first run's runner had gone offline by then: the run had just ended, or its connection
+  had dropped. The server then lists the conversation under the other host, and the first
+  run finds none of its own. While the runner is online, the resume leaves the host
+  unchanged. This was read in the source, not tested.
 - A conversation should be resumed from the project it was started in. Claude Code exits
   when it resumes a session from another directory. Omnigent guards against that by
   recording each conversation's launch directory under `~/.omnigent/claude-native/`. On a

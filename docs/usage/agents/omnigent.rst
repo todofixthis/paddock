@@ -479,9 +479,10 @@ Claude Code. There are two cases:
 To continue a conversation without its ID, run paddock with your usual flags and
 ``-- --resume``, and choose from Omnigent's picker. Use it to return to the newest
 conversation after ``/clear`` in a run you resumed by ID. The picker lists only the
-conversations of one host, the one this run's run directory registers as. Resuming a
-conversation from another run directory moves it to that directory's host, so look for it
-under the run that last resumed it, not the one that started it.
+conversations of one host, the one this run's run directory registers as. Once a run has
+ended, resuming its conversation from another run directory moves the conversation to that
+directory's host. So look for it under the run that last resumed it, not the one that
+started it.
 
 If a conversation is missing from the picker, quit the other clients and try again: the
 run then takes ``runs/1``. If it is still missing, try again with one other client open, so
@@ -504,8 +505,9 @@ whatever the agent. paddock also prints none in these cases:
   because you started another on its host from the server's web interface.
 - **The server shows no conversation started during the run.** The client stopped before
   it started one, or the server's clock is behind your machine's, which can happen on
-  Docker Desktop. It can also happen if another run resumed the conversation before this
-  one ended.
+  Docker Desktop. It can also happen if this run lost its connection to the server and
+  another run then resumed the conversation. That last case comes from reading Omnigent's
+  source, not from a test.
 - **The server can't confirm the conversation.** It has stopped, doesn't answer, refuses
   the password in ``account.json``, or has no conversation with the ID you gave.
 - ``account.json`` **is missing or unreadable**, so paddock can't sign in to ask.

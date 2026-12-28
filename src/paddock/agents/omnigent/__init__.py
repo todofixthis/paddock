@@ -198,7 +198,7 @@ class OmnigentClaudeAgent(BaseAgent):
 
         ``omnigent claude`` takes no ID chosen before the run. So where the
         user's arguments name no conversation, the run's is the only one
-        created on its host since it started.
+        created since it started that the server lists under its host.
 
         Args:
             run: The finished run.

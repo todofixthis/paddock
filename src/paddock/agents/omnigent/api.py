@@ -30,7 +30,8 @@ class Session:
     """One conversation on the Omnigent server."""
 
     id: str
-    # The host its client runs on. ``None`` for one no host runs.
+    # The host that last ran it, which a resume from another host can change.
+    # ``None`` where the server records no host for it.
     host_id: str | None
     # Unix time, in whole seconds, by the server's clock.
     created_at: int
