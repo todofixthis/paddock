@@ -72,7 +72,7 @@ case "${agent}" in
     check_output "${claude_code_version}" timeout 60 claude --version
     ;;
   none)
-    for cmd in claude omnigent opencode; do
+    for cmd in claude omni omnigent opencode; do
       ! command -v "${cmd}" >/dev/null 2>&1 || fail "${cmd} installed with AGENT=none"
     done
     echo "✅ no agent installed"
@@ -85,6 +85,8 @@ case "${agent}" in
     omnigent_version=$(arg_default OMNIGENT_VERSION)
     check_output "omnigent ${omnigent_version}" \
       env OMNIGENT_NO_UPDATE_CHECK=1 timeout 60 omnigent --version
+    check_output "omnigent ${omnigent_version}" \
+      env OMNIGENT_NO_UPDATE_CHECK=1 timeout 60 omni --version
     ;;
   opencode)
     opencode_version=$(arg_default OPENCODE_VERSION)

@@ -2,7 +2,7 @@ import socket
 
 import pytest
 
-from paddock.agents.omnigent.api import Login, OmnigentApi
+from paddock.agents.omnigent.api import Login, OmnigentApi, Session
 from paddock.config.errors import PaddockEnvironmentError
 
 from .conftest import ADMIN_PASSWORD, ADMIN_USERNAME
@@ -229,6 +229,16 @@ def test_a_user_list_of_the_wrong_shape_stops_the_run(omnigent: OmnigentFake) ->
     assert "GET /auth/users" in str(exc.value)
 
 
+def test_a_request_fails_after_the_timeout_given() -> None:
+    """A server that accepts and never answers holds a caller only so long."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        api = OmnigentApi(f"http://127.0.0.1:{sock.getsockname()[1]}", timeout=0.05)
+        with pytest.raises(PaddockEnvironmentError, match="timed out"):
+            api.login(ADMIN_USERNAME, ADMIN_PASSWORD)
+
+
 def test_no_answer_stops_the_run() -> None:
     """Nothing listening is an error from the client, never a refused login."""
     with socket.socket() as sock:
@@ -237,3 +247,145 @@ def test_no_answer_stops_the_run() -> None:
     with pytest.raises(PaddockEnvironmentError) as exc:
         OmnigentApi(f"http://127.0.0.1:{port}").login(ADMIN_USERNAME, ADMIN_PASSWORD)
     _assert_repeats_no_secret(exc.value)
+
+
+def test_list_sessions_returns_each_row(omnigent: OmnigentFake) -> None:
+    """Every conversation comes back with its host and creation time, newest first."""
+    omnigent.sessions = [
+        {"id": "a" * 32, "host_id": "1" * 32, "created_at": 100},
+        {"id": "b" * 32, "host_id": "2" * 32, "created_at": 200, "labels": {}},
+    ]
+    assert OmnigentApi(omnigent.url).list_sessions(_admin_token(omnigent)) == [
+        Session(id="b" * 32, host_id="2" * 32, created_at=200, cleared=False),
+        Session(id="a" * 32, host_id="1" * 32, created_at=100, cleared=False),
+    ]
+
+
+def test_list_sessions_asks_for_the_newest_thousand(omnigent: OmnigentFake) -> None:
+    """The query is the server's largest page, newest first, with the token sent."""
+    token = _admin_token(omnigent)
+    OmnigentApi(omnigent.url).list_sessions(token)
+    request = omnigent.requests[-1]
+    assert request["path"] == "/v1/sessions"
+    assert request["query"] == "limit=1000&order=desc&sort_by=created_at"
+    assert request["headers"]["Authorization"] == f"Bearer {token}"
+
+
+def test_list_sessions_accepts_a_row_without_a_host(omnigent: OmnigentFake) -> None:
+    """A conversation no host runs has a null host, which is not a malformed row."""
+    omnigent.sessions = [{"id": "a" * 32, "host_id": None, "created_at": 100}]
+    [session] = OmnigentApi(omnigent.url).list_sessions(_admin_token(omnigent))
+    assert session.host_id is None
+
+
+@pytest.mark.parametrize(
+    ("labels", "cleared"),
+    [
+        ({"omnigent.claude_native.bridge_id": "bridge-1-cleared"}, True),
+        ({"omnigent.claude_native.bridge_id": "bridge-1"}, False),
+        ({"another.label": "bridge-1-cleared"}, False),
+        (None, False),
+    ],
+)
+def test_list_sessions_marks_a_cleared_row(
+    omnigent: OmnigentFake, labels: dict[str, str] | None, cleared: bool
+) -> None:
+    """Only a bridge label ending ``-cleared`` marks a conversation as cleared."""
+    omnigent.sessions = [
+        {"id": "a" * 32, "host_id": None, "created_at": 100, "labels": labels}
+    ]
+    [session] = OmnigentApi(omnigent.url).list_sessions(_admin_token(omnigent))
+    assert session.cleared is cleared
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        None,
+        [],
+        {"data": {}},
+        {"data": [REPLY_SECRET]},
+        {"data": [{"host_id": None, "created_at": 100}]},
+        {"data": [{"id": REPLY_SECRET, "host_id": 7, "created_at": 100}]},
+        {"data": [{"id": REPLY_SECRET, "host_id": None, "created_at": "now"}]},
+        {
+            "data": [
+                {"id": REPLY_SECRET, "host_id": None, "created_at": 1, "labels": [7]}
+            ]
+        },
+    ],
+)
+def test_list_sessions_refuses_a_reply_of_the_wrong_shape(
+    omnigent: OmnigentFake, reply: object
+) -> None:
+    """A 200 that is not a list of conversations is an error quoting no reply."""
+    token = _admin_token(omnigent)
+    omnigent.replies["GET /v1/sessions"] = reply
+    with pytest.raises(PaddockEnvironmentError) as exc:
+        OmnigentApi(omnigent.url).list_sessions(token)
+    assert "GET /v1/sessions" in str(exc.value)
+    _assert_repeats_no_secret(exc.value, token)
+
+
+def test_list_sessions_without_a_valid_token_is_an_error(
+    omnigent: OmnigentFake,
+) -> None:
+    """A 401 names the route and status, and is never an empty list."""
+    with pytest.raises(PaddockEnvironmentError) as exc:
+        OmnigentApi(omnigent.url).list_sessions("token-never-shown")
+    assert "GET /v1/sessions" in str(exc.value)
+    assert "401" in str(exc.value)
+    _assert_repeats_no_secret(exc.value, "token-never-shown")
+
+
+def test_get_session_returns_the_row(omnigent: OmnigentFake) -> None:
+    """The conversation with the ID asked for comes back, not another one."""
+    omnigent.sessions = [
+        {"id": "a" * 32, "host_id": "1" * 32, "created_at": 100},
+        {"id": "b" * 32, "host_id": "2" * 32, "created_at": 200},
+    ]
+    api = OmnigentApi(omnigent.url)
+    assert api.get_session(_admin_token(omnigent), "a" * 32) == Session(
+        id="a" * 32, host_id="1" * 32, created_at=100, cleared=False
+    )
+
+
+@pytest.mark.parametrize(
+    "session_id",
+    # The second is how Python reads an argument holding the byte 0xFF.
+    ["a" * 32, "a\udcff"],
+)
+def test_get_session_returns_none_for_an_unknown_id(
+    omnigent: OmnigentFake, session_id: str
+) -> None:
+    """A 404 is None, for an ID that is not valid UTF-8 as well."""
+    api = OmnigentApi(omnigent.url)
+    assert api.get_session(_admin_token(omnigent), session_id) is None
+    assert omnigent.requests[-1]["path"].startswith("/v1/sessions/a")
+
+
+def test_get_session_asks_for_no_transcript_and_quotes_the_id(
+    omnigent: OmnigentFake,
+) -> None:
+    """An ID stays one path segment, and the reply leaves the transcript out."""
+    omnigent.sessions = [{"id": "a/b", "host_id": None, "created_at": 100}]
+    session = OmnigentApi(omnigent.url).get_session(_admin_token(omnigent), "a/b")
+    assert session is not None
+    assert session.id == "a/b"
+    request = omnigent.requests[-1]
+    assert request["path"] == "/v1/sessions/a%2Fb"
+    assert request["query"] == (
+        "include_items=false&include_liveness=false"
+        "&include_live_status=false&include_usage=false"
+    )
+
+
+def test_get_session_stops_on_a_server_error(omnigent: OmnigentFake) -> None:
+    """A 500 is an error naming the route's shape, never the None of a 404."""
+    token = _admin_token(omnigent)
+    omnigent.failures["GET /v1/sessions/id-never-shown"] = 500
+    with pytest.raises(PaddockEnvironmentError) as exc:
+        OmnigentApi(omnigent.url).get_session(token, "id-never-shown")
+    assert "GET /v1/sessions/<id>" in str(exc.value)
+    assert "500" in str(exc.value)
+    _assert_repeats_no_secret(exc.value, token, "id-never-shown")

@@ -1124,7 +1124,8 @@ def test_dry_run_launches_with_dry_run(
 
 _RUN_MOUNT = {"/host/run": VolumeSpec("/root/.run", "rw")}
 _SKIPPED_PREPARATION = (
-    "Dry run: skipped the client's run preparation; its mounts are not shown"
+    "Dry run: skipped the client's run preparation; its mounts and per-run "
+    "environment are not shown"
 )
 
 

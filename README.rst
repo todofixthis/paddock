@@ -132,8 +132,8 @@ paddock exits with the container's exit status; ``--dry-run`` exits 0, a
 config error exits 1 and an unknown flag exits 2.
 
 paddock logs a line when the container starts and another when it exits.  After
-a run of ``claude`` or ``opencode``, it can also print the ``paddock`` command
-that resumes the session; see
+a run of ``claude``, ``omnigent-claude`` or ``opencode``, it can also print the
+``paddock`` command that resumes the session; see
 `markers and the resume hint <https://phx-paddock.readthedocs.io/en/latest/usage/configuration.html#markers-and-the-resume-hint>`__.
 
 With no command before it, everything after ``--`` is appended to the agent's

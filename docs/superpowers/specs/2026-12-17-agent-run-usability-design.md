@@ -17,8 +17,9 @@ Build in this order, one branch and pull request each:
 #126, forwarding OAuth loopback callbacks, waits for paddock's subcommands. See
 "Deferred: #126" below.
 
-Steps 1 and 2 are built for OpenCode and Claude Code (ADR 029). Omnigent's hint waits for
-step 3's host identity, and ships with it.
+Steps 1 to 3 are built. ADR 029 records the markers and the resume hint. ADR 030 records
+the shared Omnigent config, the host identity of each run directory, and Omnigent's
+resume hint, which was built with step 3 because it needs that identity.
 
 Delete this file on the branch that finishes step 4. By then its decisions are in ADRs,
 and "Deferred: #126" and any unfiled item under "Upstream fixes" have moved to
@@ -143,13 +144,13 @@ the resume arguments or `None`. Each client finds its session its own way:
   `.agents/rules/project.md`'s rule that a new client needs no edit to the orchestrator.
 - **Omnigent** takes `--resume <id>` after `omnigent claude`, where the ID is an
   Omnigent conversation ID such as `conv_abc123`. The conversations live on the server.
-  Its `GET /v1/sessions` sorts by update time, and each row carries the `host_id` that
-  ran it, though the API can't filter by host. The hook asks for sessions by update
-  time and picks the latest one updated after the client started whose host is this
-  run's. Update time, not creation time, so a run that resumed a conversation still
-  gets a hint. The host is the per-run identity from #125 part 1, so build part 1's
-  identity first or alongside. Confirm that a row's `host_id` has the same form as the
-  ID paddock sets, a bare 32-character UUID in hexadecimal.
+  Each row of `GET /v1/sessions` carries the conversation's `host_id` and `created_at`.
+  When the arguments hold no resume flag, the hint names the only conversation created on
+  this run's host since the run started, not counting any that `/clear` replaced. When
+  they hold exactly one resume flag, with an ID, the hint repeats that ID if the server
+  has the conversation. Otherwise there is no hint. Creation time, not update time, which
+  could pick an older conversation on the same host. ADR 030 holds the full rules. The
+  host is the identity of the run directory, from #125 part 1.
 
 Omnigent can print its own resume hint with another command's prefix, through
 `OMNIGENT_RESUME_COMMAND_PREFIX`. The prefix replaces only `omnigent` and keeps the
@@ -197,11 +198,10 @@ Omnigent also records the active conversation in a `bridge.json` under the conta
 - Document `paddock omnigent setup` and `paddock omni setup` in
   `docs/usage/agents/omnigent.rst`: what setup writes, and that it applies to every later
   run. Say that every Omnigent client can read and write the shared `secrets.json`, next
-  to the existing warning about the shared Claude Code volume. Omnigent rewrites
-  `config.yaml` through a temporary file with a fixed name, and also writes to it while
-  a client runs, so two clients writing at once can lose one change; say so. A user who
-  already ran
-  setup has a `config.yaml` in one run directory, which the shared config doesn't read;
+  to the existing warning about the shared Claude Code volume. Omnigent changes
+  `config.yaml` by reading it, then writing it whole without a lock, and also writes to it
+  while a client runs, so two clients writing at once can lose one change; say so. A user
+  who already ran setup has a `config.yaml` in one run directory, which the shared config doesn't read;
   the docs tell them to run setup once more. Paddock 2 is in beta, so paddock doesn't
   migrate it.
 
@@ -339,9 +339,9 @@ upstream after the paddock work above.
   wrapper running it in a container loses it. Keeping that record under
   `OMNIGENT_DATA_DIR`, or a resume prefix that replaces the subcommand too, would let
   paddock print its hint without asking the server.
-- **Omnigent** rewrites `config.yaml` through a temporary file with a fixed name, so two
-  processes writing at once can lose a change. A unique temporary name and a lock would
-  make a shared config safe.
+- **Omnigent** changes `config.yaml` by reading it, then replacing it whole, with no lock
+  between writers, so two processes writing at once can lose a change (read in 0.26.0). A
+  lock held from the read to the write would make a shared config safe.
 - **OpenCode**: stop saving the cursor inside the alternate screen, if a test in the
   terminal that showed #124 confirms the cause.
 

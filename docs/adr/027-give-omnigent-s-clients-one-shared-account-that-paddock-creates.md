@@ -181,8 +181,11 @@ user's.
 - Omnigent's web interface on the loopback port accepts the `paddock` account's
   password from the state file.
 - The first release with Omnigent is a beta.
+- [ADR 030][] amends this decision: Omnigent's setup config leaves the run directory for
+  one that every client shares, and paddock sets each run directory's host identity.
 
 [ADR 018]: 018-split-agents-into-clients-and-servers.md
 [ADR 019]: 019-run-one-shared-container-per-agent-server.md
 [ADR 021]: 021-keep-opencode-s-server-state-in-named-volumes.md
+[ADR 030]: 030-share-omnigent-s-setup-config-and-give-each-run-directory-a-host.md
 [`BaseAgent`]: ../../src/paddock/agents/__init__.py

@@ -465,8 +465,8 @@ A dry run prints neither marker. The markers name the :ref:`agent
 <usage-configuration-agent>` the run is configured for, even when a command replaces the
 agent's: ``false`` for the shell.
 
-When a ``claude`` or ``opencode`` run leaves a session you can return to, the last thing
-paddock prints is the command that resumes it:
+When a ``claude``, ``omnigent-claude`` or ``opencode`` run leaves a session you can
+return to, the last thing paddock prints is the command that resumes it:
 
 ::
 
@@ -480,12 +480,14 @@ container.
 The hint repeats the paddock flags you typed and leaves out everything you passed after
 ``--``, which may have been a one-off prompt. It doesn't show the directory you ran
 paddock in or any ``PADDOCK_*`` variables, so run it from the same directory with the
-same variables set. If you switched sessions during the run, the hint still names the
-one the run started with, or doesn't print if that one was never saved.
+same variables set. If you switched sessions during a ``claude`` or ``opencode`` run, the
+hint still names the one the run started with, or doesn't print if that one was never
+saved. The ``omnigent-claude`` agent's page says which conversation its hint names.
 
 A run never gets a hint if it is a dry run, uses ``--quiet``, has a command in place of
-the agent's, or uses the ``false`` or ``omnigent-claude`` agent. For the other cases, see
-the pages for :ref:`claude <usage/agents/claude:Resuming a session>` and :ref:`opencode
+the agent's, or uses the ``false`` agent. For the other cases, see the pages for
+:ref:`claude <usage/agents/claude:Resuming a session>`, :ref:`omnigent-claude
+<usage/agents/omnigent:Resuming a session>` and :ref:`opencode
 <usage/agents/opencode:Resuming a session>`.
 
 The markers and the hint go to stderr with the rest of paddock's log. The printed
@@ -1490,5 +1492,7 @@ e.g. ``opencode``.
 ``docker: Error response from daemon: Duplicate mount point: /root/.omnigent``
    Docker's own message, from the client's ``docker run``. A :ref:`volumes
    <usage-configuration-volumes>` entry mounts at ``/root/.omnigent``, where paddock
-   mounts the ``omnigent-claude`` client's run directory, or, when the path named is
-   ``/root/.claude``, where it mounts that client's config volume. Remove the entry.
+   mounts the ``omnigent-claude`` client's run directory. The message names
+   ``/root/.claude`` when the entry is where paddock mounts that client's config volume,
+   and ``/root/.omnigent-config`` when it is where paddock mounts Omnigent's shared
+   config directory. Remove the entry.

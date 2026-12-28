@@ -399,3 +399,47 @@ def test_repr_does_not_show_the_admin_password(
 ) -> None:
     """An account manager printed or logged by accident gives away no password."""
     assert ADMIN_PASSWORD not in repr(_account(omnigent, tmp_path))
+
+
+def test_login_with_stored_password_returns_a_login(
+    omnigent: OmnigentFake, tmp_path: Path
+) -> None:
+    """A good password on file logs in, with a refresh grant unless declined."""
+    omnigent.add_account("paddock", STORED_PASSWORD)
+    _store(tmp_path, STORED_PASSWORD)
+    login = _account(omnigent, tmp_path).login_with_stored_password()
+    assert login is not None
+    _assert_works(omnigent, login)
+    assert login.refresh_token is not None
+
+
+def test_login_with_stored_password_returns_none_without_a_password_file(
+    omnigent: OmnigentFake, tmp_path: Path
+) -> None:
+    """With no password stored the server is not asked, and no account is made."""
+    assert _account(omnigent, tmp_path).login_with_stored_password() is None
+    assert omnigent.paths() == []
+
+
+def test_login_with_stored_password_never_repairs_a_refused_login(
+    omnigent: OmnigentFake, tmp_path: Path
+) -> None:
+    """A refusal is None after one request: the admin is never brought in."""
+    omnigent.add_account("paddock", "the-servers-own-password")
+    _store(tmp_path, STORED_PASSWORD)
+    assert _account(omnigent, tmp_path).login_with_stored_password() is None
+    assert _logins(omnigent) == ["paddock"]
+    assert omnigent.resets == []
+    assert omnigent.invites_minted == 0
+
+
+def test_login_with_stored_password_can_skip_the_refresh_grant(
+    omnigent: OmnigentFake, tmp_path: Path
+) -> None:
+    """A login whose token is used once leaves no grant behind on the server."""
+    omnigent.add_account("paddock", STORED_PASSWORD)
+    _store(tmp_path, STORED_PASSWORD)
+    login = _account(omnigent, tmp_path).login_with_stored_password(issue_refresh=False)
+    assert login is not None
+    assert login.refresh_token is None
+    assert omnigent.refresh_grants == []
