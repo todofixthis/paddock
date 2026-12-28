@@ -130,7 +130,9 @@ Do this before the backup, so that a stop here leaves the server as it was.
    ```
 
    If it prints an error, stop here and paste it. If it prints nothing, go to "Back up the
-   server".
+   server". If only the server's data volume remains, the version that wrote it can't be
+   read at this point. Carry on, since the backup covers it. If check 1's server then
+   refuses the database, the data is newer than the checkout: stop there.
 
 4. Print the server's image:
 

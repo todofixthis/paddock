@@ -7,7 +7,9 @@ description: Use when checking paddock end to end — a manual, smoke or integra
 
 After a change to Omnigent's shared setup, host identities, run directories or resume hint, to its client or server class, or to its image or version, follow [omnigent-checks.md](omnigent-checks.md) for the Omnigent part of the change. The runbook uses the user's real Omnigent server and account, and upgrades the server's database one way. So get the user's go-ahead before you start it, unless they asked for these checks by name. If you can't ask, don't start it, and report its checks as not run.
 
-The rest of this skill still applies to everything else you check. Its notes on pseudo-terminals, and on environments that can't build or pull images, apply to the runbook too.
+Outside the runbook, never run paddock with the Omnigent agent or its server, even with a container command, except with `--dry-run`, which starts nothing and signs in to nothing. A scratch `HOME` doesn't isolate such a run, because the server's container and its data volume belong to the Docker daemon: a missing or stopped server is created from the checkout's image on the user's real data, which can upgrade the database with no backup; and against a running server, a scratch `HOME` has no stored password, so paddock can reset the shared account's password, which signs out running clients, then register a new host ID as `paddock-1`, which replaces the user's real host of that name. Never run a `docker volume rm` that paddock prints: it deletes the server's data.
+
+The rest of this skill still applies to everything else you check. The runbook sets its own terminal and machine requirements, and the recipes in this skill don't meet them. Nor does the runbook need the preflight script below, which fails on a machine without `timeout`, such as stock macOS.
 
 Run `.agents/skills/e2e-testing/scripts/preflight.sh` from the repo root first. It starts dockerd when none is running, pulls the base image, syncs the venv, and fails on any stray `PADDOCK_*` variable: an unknown name is a fatal config error, and a known one silently overrides the scenario's config, which is worse.
 ## Images
