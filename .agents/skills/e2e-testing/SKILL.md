@@ -5,6 +5,8 @@ description: Use when checking paddock end to end — a manual, smoke or integra
 
 # E2E testing paddock
 
+After a change to Omnigent's shared setup, host identities, run directories or resume hint, or to the Omnigent image, follow [omnigent-checks.md](omnigent-checks.md) instead of the rest of this skill. It has its own preparation, needs a machine that can pull from Docker Hub and GHCR, and changes the user's real Omnigent data.
+
 Run `.agents/skills/e2e-testing/scripts/preflight.sh` from the repo root first. It starts dockerd when none is running, pulls the base image, syncs the venv, and fails on any stray `PADDOCK_*` variable: an unknown name is a fatal config error, and a known one silently overrides the scenario's config, which is worse.
 ## Images
 

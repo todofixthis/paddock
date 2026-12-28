@@ -1,18 +1,29 @@
 # Check Omnigent's shared setup and resume hint in real containers
 
-These checks run the parts of this branch that only a real container shows: the rebuilt
-image, the shared setup, one host per run directory, and resuming. Work through them in
+These checks cover what only a real container shows about paddock's `omnigent-claude`
+agent: the bundled image, the shared setup, one host per run directory, and resuming. Run
+them after a change to any of these:
+
+- Omnigent's shared setup, host identities, run directories or resume hint;
+- the Omnigent image, client or server, including a new Omnigent version.
+
+"The checkout" means the paddock checkout that holds the change. Work through the checks in
 order, because later checks use what earlier ones leave. Check 14 is optional.
 
-Every check passed once, on 29 December 2026, on a machine with no earlier Omnigent data:
-see "Results from 29 December 2026". Run the checks again after a change to what they
-cover. A machine that paddock 2.0.0b1's Omnigent server has used can also close the two
-gaps that run left. There, "Back up the server", check 1's step 3, and the old-ID cases
-in checks 3, 8 and 12 are the parts that matter most.
+Two cases have never been run, as of December 2026. Both need a machine with data from
+paddock 2.0.0b1's Omnigent server:
+
+- the newer server opening the older server's database;
+- an old host being renamed `paddock-1` or `paddock-2`.
+
+On such a machine, "Back up the server", check 1's step 3, and the old-ID cases in checks 3,
+8 and 12 are the parts that matter most.
 
 If another agent runs these checks for you, fill this in first. Blank means no:
 
 **Agent may send messages: yes / no** →
+
+Don't commit your answer: the next run must start from a blank line.
 
 **Three rules hold throughout:**
 
@@ -29,8 +40,8 @@ If another agent runs these checks for you, fill this in first. Blank means no:
 The checks use your real Omnigent server, account and Claude Code volume, which every
 project shares. They leave these changes behind:
 
-- The server's database is upgraded to Omnigent 0.26.0, one way. "Back up the server"
-  covers this.
+- The server's database is upgraded to the checkout's Omnigent version, one way. "Back
+  up the server" covers this.
 - The server gains conversations, and up to two hosts, which it can't delete. Existing
   hosts may be renamed `paddock-1` and `paddock-2`.
 - Check 6 may add to the Omnigent config that every project uses from then on.
@@ -71,10 +82,11 @@ docker ps --filter name=omnigent-claude --format '{{.Names}}'
 
 ### Back up the server
 
-**The upgrade is one-way.** The first run on this branch starts an Omnigent 0.26.0 server,
-which migrates the server's database. An older server, such as the one paddock 2.0.0b1
-runs, then refuses that database. From then on, only this branch or a later paddock can use
-your server's data.
+**The upgrade is one-way.** A paddock whose default Omnigent server image is newer than the
+server that wrote your data starts that newer server, which migrates the server's database.
+An older server, such as the one paddock 2.0.0b1 runs, then refuses that database. From then
+on, only a paddock whose default Omnigent server image is at least as new as the checkout's
+can use your server's data.
 
 Run this section in a new terminal, before you load any settings. In a terminal that has
 loaded the checks' settings, step 3 would read their empty config instead of yours.
@@ -86,8 +98,12 @@ loaded the checks' settings, step 3 would read their empty config instead of you
    ```
 
    - **Both are missing.** Go on to step 2.
-   - **Both exist.** Don't back up again: the backup holds the data from before the
-     upgrade, and a new one would not. Go to "Install the branch".
+   - **Both exist, and you made the backup for this run of the checks.** Don't back up
+     again: the backup holds the data from before the upgrade, and a new one would not. Go
+     to "Install the checkout".
+   - **Both exist, but the backup is from an earlier run of the checks, or you don't know.**
+     Stop here. It may not hold your newest data. A person decides whether to keep it, or to
+     move the directory aside and start again.
    - **Only the directory exists.** An earlier attempt failed part-way. Stop here. A person
      decides whether to move the directory aside and start again.
 
@@ -129,7 +145,7 @@ loaded the checks' settings, step 3 would read their empty config instead of you
    | yes | yes | Go on to step 5. |
    | yes | no | **Stop here, and don't stop the server.** Paste the output. |
    | no | yes | Skip to step 7. |
-   | no | no | There is nothing to back up. Go to "Install the branch". |
+   | no | no | There is nothing to back up. Go to "Install the checkout". |
 
    In the second case, the running server holds the only password that can repair the
    account. Paddock never restarts a stopped server: it replaces it, with a new password.
@@ -152,7 +168,7 @@ loaded the checks' settings, step 3 would read their empty config instead of you
    touch "$HOME/paddock-omnigent-backup/complete" && echo 'backup complete'
    ```
 
-   Expected: the last line is `backup complete`. Go to "Install the branch". **If it isn't,
+   Expected: the last line is `backup complete`. Go to "Install the checkout". **If it isn't,
    stop here and paste the output.** Before you use paddock again, start the server you
    stopped:
 
@@ -172,21 +188,34 @@ loaded the checks' settings, step 3 would read their empty config instead of you
    Expected: the last line is `backup complete`. If it isn't, stop here and paste the output.
 
 The backup holds passwords, tokens and any secret you gave `omnigent setup`. Keep it private,
-and delete it once this branch has been released and works for you:
+and delete it once the paddock you use every day runs the upgraded server and works for you:
 `rm -r "$HOME/paddock-omnigent-backup"`. If the upgrade fails, see "Restore the backup".
 
 **Paste back:** the output of every step you ran.
 
-### Install the branch
+### Install the checkout
 
-In your paddock checkout, switch to the branch and install it:
+In the checkout, with the change you are checking checked out, confirm what it holds, then
+install it:
 
 ```bash
-git fetch origin
-git switch claude/zen-wozniak-ua8hzc
-git pull --ff-only
+git status -sb
+git log --oneline -1
 uv sync --group=dev
 ```
+
+Print the Omnigent versions it uses:
+
+```bash
+grep '^ARG OMNIGENT_VERSION=' images/omnigent-claude.Dockerfile
+grep 'DEFAULT_IMAGE = ' src/paddock/agents/omnigent/__init__.py
+```
+
+Expected: one line each, with the same version, apart from the `v` before the second. Below,
+"the checkout's Omnigent version" is the first line's version, and "the checkout's server
+image" is the image the second line names.
+
+**Paste back:** the output of both commands.
 
 ### Create the scratch projects
 
@@ -306,25 +335,24 @@ Sends no messages.
    paddock --agent=omnigent-claude --image=paddock-omnigent-claude:checks omni --version
    ```
 
-   Expected: a line that starts with `omnigent 0.26.0`, then
+   Expected: a line that starts with `omnigent` and the checkout's Omnigent version, then
    `⏹️ paddock: omnigent-claude exited with code 0`, and no hint.
 
-3. Record the server's image and its hosts, before any client of this branch connects:
+3. Record the server's image and its hosts, before any client from the checkout connects:
 
    ```bash
    docker inspect --format '{{.Config.Image}}' paddock-server-omnigent
    python "$CHECKS/state.py"
    ```
 
-   Expected: `ghcr.io/omnigent-ai/omnigent-server:v0.26.0`, then a `HOSTS` list, empty on
-   a new server.
+   Expected: the checkout's server image, then a `HOSTS` list, empty on a new server.
 
 **Paste back:** the output of steps 2 and 3. If either isn't as expected, stop here: the
 other checks depend on this one.
 
 ## 2. A client works with `/login` alone
 
-Sends 1 message. The docs don't say whether this works, so either answer is useful.
+Sends 1 message. The docs say that this works.
 
 This check also signs Claude Code in, which every later check needs. An agent that may not
 send messages follows every step but 4, and reports this check as not run.
@@ -407,7 +435,7 @@ paddock --agent=omnigent-claude --image=paddock-omnigent-claude:checks -- --resu
 ## 5. The server's clock doesn't cost a new run its hint
 
 Needs check 4. Sends no messages. A new run loses its hint if the clock in Docker Desktop's virtual
-machine is behind your Mac's.
+machine is behind your computer's.
 
 ```bash
 date -u; docker exec paddock-server-omnigent date -u
@@ -718,9 +746,9 @@ alone would move the conversation from check 9.
    been chosen. Press the down arrow until `Leave` is highlighted, then press Enter.
 4. If Claude Code opens instead, type `/exit`.
 
-Expected, from Omnigent's source: the menu offers `Move conversation to …/omni-check-b`
+Expected: the menu offers `Move conversation to …/omni-check-b`
 and `Leave`, and doesn't offer to switch directory. `Leave` prints
-`Resume cancelled.`, the exit marker has a code other than 0, and paddock prints the hint
+`Error: Resume cancelled.`, the exit marker has a code other than 0, and paddock prints the hint
 again. Omnigent also prints a line about a "runner tunnel rejection (HTTP 401)" that
 suggests `omnigent stop`. Nothing was rejected, so don't run that command.
 
@@ -743,8 +771,9 @@ The server is still running with the checks' settings. If your own config has an
 `[agents.omnigent.server]` table, `docker rm -f paddock-server-omnigent` makes your next run
 create the server again with yours. **Run it only if both of these hold:**
 
-- the paddock you use every day is this branch or later;
-- your config sets no server `image` older than `v0.26.0`.
+- the default Omnigent server image of the paddock you use every day is at least as new as
+  the checkout's server image;
+- your config sets no server `image` older than the checkout's server image.
 
 The upgrade is one-way: an older server refuses the upgraded database.
 
@@ -777,46 +806,5 @@ on a real Omnigent database. You need the full backup, with a `server-data.tgz`.
    cp -p "$HOME/paddock-omnigent-backup/state/account.json" "${XDG_STATE_HOME:-$HOME/.local/state}/paddock/omnigent/account.json"
    ```
 
-4. From then on, start only the paddock you used before the checks. This branch would
+4. From then on, start only the paddock you used before the checks. The checkout would
    upgrade the database again.
-
-## Results from 29 December 2026
-
-An agent ran every check on macOS with Docker Desktop 29.10.2 and Claude Code 2.1.352,
-at commit `91af8e1`. A person signed Claude Code in, and allowed the agent to send
-messages. The machine had no Omnigent server, volume or state before the checks, so
-"Back up the server" found nothing to back up.
-
-| Check | Result |
-| --- | --- |
-| 1 | Pass. `omni --version` printed `omnigent 0.26.0`, and the server ran `v0.26.0`. |
-| 2 | Pass. Claude Code replied `kia ora`, nothing asked for `omnigent setup`, and `config/` stayed empty. |
-| 3 | Pass. `paddock-1` had the ID in `runs/1.host.json`. `runs/1` had no old ID, so the rename is NOT TESTED. |
-| 4 | Pass. Omnigent's line and the hint gave one ID. |
-| 5 | Pass. Both clocks gave the same second. |
-| 6 | Pass. Setup found the Claude sign-in and wrote `config/config.yaml`. No secret was entered, and `runs/1/` held neither file. |
-| 7 | Pass. The checksums matched, and the list showed the Claude sign-in. |
-| 8 | Pass. `paddock-1` and `paddock-2` were online with different IDs, and each hint's ID was listed against its own host. |
-| 9 | Pass. The earlier message was on screen, Claude Code replied `pukeko`, and both runs gave the same hint. |
-| 10 | Pass. Terminal 1 replied `unknown`. Terminal 2 mounted `runs/2`, showed check 9's messages, replied `pukeko`, and ended with check 9's hint. |
-| 11 | Pass. The hint matched Omnigent's line, the older conversation was marked `cleared`, and the resumed run showed `two` and not `one`. |
-| 12 | Pass. `HOSTS` kept two lines, `paddock-2` took a new ID, and its conversations stayed with it. |
-| 13 | Recorded. `/fork` answered `Usage: /fork <directive>` and created no conversation, so the hint named the original. |
-| 14 | Pass. The menu offered `Move conversation to …/omni-check-b` and `Leave`. `Leave` printed `Error: Resume cancelled.`, the exit code was 1, and paddock printed the hint again. |
-
-The run also showed these things:
-
-- After check 10, the server listed check 9's conversation against `paddock-2`, the host
-  that resumed it, and not against `paddock-1`.
-- In check 14, `Leave` also printed a line about a "runner tunnel rejection (HTTP 401)"
-  that suggests `omnigent stop`. Nothing had been rejected.
-- In check 6, the agent stopped the setup container with `docker rm -f` after it had read
-  the screen, and never chose `Quit`. That departs from the check and isn't a precedent:
-  it did no harm only because setup had found the sign-in and written its config already.
-- On one resumed run, Claude Code asked `Try the new fullscreen renderer?` before its
-  prompt. The agent's typing closed it without choosing `Yes`.
-
-These parts are still unverified, because the machine had no earlier Omnigent data:
-
-- the 0.26.0 server opening a database that an older server wrote;
-- a host from an earlier version being renamed `paddock-1` or `paddock-2`.
