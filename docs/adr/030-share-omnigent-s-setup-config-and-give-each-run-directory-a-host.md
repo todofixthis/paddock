@@ -42,7 +42,7 @@ without containers. It showed:
   own resume line then named the new one.
 - A client with host B's identity attached to a conversation that host A had created,
   and the server still listed the conversation under host A. **That conversation held no
-  messages.** Nobody has yet resumed one that holds messages from another host.
+  messages.**
 
 These facts were read in omnigent 0.26.0's source:
 
@@ -52,6 +52,27 @@ These facts were read in omnigent 0.26.0's source:
   host, and the host's conversations move to the new ID.
 - A client that connects with a known ID under a new name renames its host. If another of
   the account's hosts already has that name, the server refuses the connection.
+
+Checks on 2026-12-29 ran paddock itself at commit 91af8e1, with real containers on macOS:
+Docker Desktop 29.10.2, omnigent 0.26.0 and Claude Code 2.1.352. The machine had no earlier
+Omnigent data. Each check ran once, and showed:
+
+- `omnigent setup`, run in one project, wrote the shared `config.yaml`, and a client in a
+  second project read the same file.
+- Two clients open at once registered as two hosts with different IDs.
+- Deleting a run directory's identity file gave its host a new ID on the next run. The
+  server gained no host, and the host's conversations stayed with it.
+- **A conversation that held messages resumed from another run directory.** The client
+  that took `runs/2` showed the messages of a conversation started from `runs/1`, and
+  recalled a codeword from it. A new conversation, open at the same time, didn't know the
+  codeword.
+- After that resume, the server listed the conversation under `paddock-2`, the host that
+  resumed it. The probe's empty conversation had stayed under the host that created it.
+- After `/clear`, the resume hint named the new conversation.
+
+The checks didn't cover a 0.26.0 server opening a database that an older server wrote. Nor
+did they cover the server renaming a host from an earlier version of paddock, which
+remains known only from omnigent's source.
 
 ## Options
 
@@ -129,8 +150,8 @@ Passing them for another purpose is not ruled out. The original directory may be
 when a conversation is resumed. Nor can a project be tied to a run directory of its own:
 its second concurrent run would have none to take.
 
-The evidence is the probe's empty conversation. Until one that holds messages has been
-resumed the same way, this part of the decision is provisional.
+This part of the decision rests on one check of a conversation that held messages, with
+Claude Code as the harness.
 
 **The resume hint.** After a run, paddock looks up its conversation on the server. In the
 rules below, "the arguments" are the agent arguments Omnigent receives: the configured
@@ -182,7 +203,12 @@ These belong to `omnigent claude`:
   clients write at once, one change can be lost.
 - Omnigent's picker (`--resume` without an ID) lists only the invoking host's
   conversations. A run therefore sees the conversations of whichever run directory it
-  took. Resuming by ID, as the hint does, is not limited this way.
+  took. Since a resume can move a conversation to the host that resumed it, a conversation
+  can leave the picker of the run directory that started it. Resuming by ID, as the hint
+  does, is not limited this way.
+- If another run resumes a conversation while the run that started it is still open, the
+  server may list it under the other host by the time the first run ends. In that
+  case the first run finds no conversation of its own and gets no hint.
 - A conversation should be resumed from the project it was started in. Claude Code exits
   when it resumes a session from another directory. Omnigent guards against that by
   recording each conversation's launch directory under `~/.omnigent/claude-native/`. On a
@@ -193,8 +219,11 @@ These belong to `omnigent claude`:
   Sharing the record between runs wouldn't let a run in another project switch, since it
   doesn't have the original directory mounted. A hint run in the same project doesn't need
   the offer, since paddock mounts the project at its own path. Omnigent's cache of
-  attachments is per run directory too, and is rebuilt from the server's copies. All of
-  this was read in omnigent 0.26.0's source, not probed.
+  attachments is per run directory too, and is rebuilt from the server's copies. The
+  2026-12-29 checks resumed a conversation from another project, with the run directory
+  that created it. Omnigent offered to move the conversation or to leave. Leaving printed
+  `Error: Resume cancelled.` and exited with code 1, and paddock printed the hint again.
+  The rest was read in omnigent 0.26.0's source, not tested.
 - A run that started several conversations on its host by some means other than `/clear`
   gets no hint.
 - A conversation's creation time comes from the server's clock, and the run's start from
