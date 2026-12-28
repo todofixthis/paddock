@@ -2,7 +2,7 @@
 status: Accepted
 date: 2026-12-26
 scope: [src/paddock/agents/omnigent/, src/paddock/agents/__init__.py, src/paddock/__main__.py, images/omnigent-claude.Dockerfile, docs/usage/agents/omnigent.rst]
-summary: Every Omnigent client mounts one host directory, $XDG_STATE_HOME/paddock/omnigent/config, at OMNIGENT_CONFIG_HOME for what omnigent setup writes, beside its own run directory at /root/.omnigent (not the whole ~/.omnigent shared, and not config.yaml copied into each run directory), with OMNIGENT_DISABLE_KEYRING=1 so that secrets go to its secrets.json; paddock sets OMNIGENT_HOST_ID and OMNIGENT_HOST_NAME, always both or neither (neither on a dry run), from <run directory>.host.json beside the run directory, never in it, and keeps the host_id a run directory's old config.yaml already holds; a conversation may be resumed from any run directory, so prepare_run is not given the agent arguments to choose one; where the run's agent arguments hold exactly one resume flag, with an ID, the resume hint repeats that ID, even if /clear replaced the conversation during the run; where they hold no resume flag, it names the only conversation created on the run's host since the run started, not counting any that /clear replaced; otherwise there is no hint.
+summary: Every Omnigent client mounts one host directory, $XDG_STATE_HOME/paddock/omnigent/config, at OMNIGENT_CONFIG_HOME for what omnigent setup writes, beside its own run directory at /root/.omnigent (not the whole ~/.omnigent shared, and not config.yaml copied into each run directory), with OMNIGENT_DISABLE_KEYRING=1 so that secrets go to its secrets.json; paddock sets OMNIGENT_HOST_ID and OMNIGENT_HOST_NAME, always both or neither (neither on a dry run), from <run directory>.host.json beside the run directory, never in it, and keeps the host_id a run directory's old config.yaml already holds; a conversation may be resumed from any run directory, so prepare_run is not given the agent arguments to choose one; where the run's agent arguments hold exactly one resume flag, with an ID, the resume hint repeats that ID, even if /clear replaced the conversation during the run; where they hold no resume flag, it names the only conversation created since the run started that the server lists under the run's host, not counting any that /clear replaced; otherwise there is no hint.
 revisit-when: A conversation does not resume with its messages from another run directory; Omnigent stops reading OMNIGENT_HOST_ID and OMNIGENT_HOST_NAME ahead of config.yaml; Omnigent keeps the host identity somewhere other than config.yaml; Omnigent lets a host be deleted; Claude Code's config stops being one volume shared by every project; two clients writing the shared config at once lose a change in practice; Omnigent accepts a conversation ID chosen before the run; Omnigent marks a conversation that /clear replaced some other way.
 ---
 
@@ -167,7 +167,10 @@ client:
 - When the arguments hold no resume flag, the hint names the conversation whose `host_id`
   is the run's and whose creation time is not before the run's start. Unless exactly one
   conversation matches, there is no hint. The latest update time would be a worse test:
-  it could pick an older conversation on the same host.
+  it could pick an older conversation on the same host. The host must stay part of the
+  test, though it can cost a run its hint (see Consequences). Without it, a run open
+  beside another could match both conversations and get no hint, or match only the other
+  run's and name the wrong one.
 - When the arguments hold exactly one resume flag, with an ID, the hint repeats that ID if
   the server has the conversation. This is ADR 029's rule for an ID the user names.
 - Any other use of a resume flag gets no hint. Examples are the flag without an ID, which
@@ -212,11 +215,18 @@ These belong to `omnigent claude`:
   took. Since a resume can move a conversation to the host that resumed it, a conversation
   can leave the picker of the run directory that started it. Resuming by ID, as the hint
   does, is not limited this way.
-- A run can lose its hint to another run that resumes its conversation, but only if the
-  first run's runner had gone offline by then: the run had just ended, or its connection
-  had dropped. The server then lists the conversation under the other host, and the first
-  run finds none of its own. While the runner is online, the resume leaves the host
-  unchanged. This was read in the source, not tested.
+- A run whose arguments hold no resume flag can lose its hint to another run that resumes
+  its conversation, but only if the first run's runner had gone offline by then: the run
+  was just ending, or its connection had dropped. The server then lists the conversation
+  under the other host, and the first run finds none of its own. While the runner is
+  online, the resume leaves the host unchanged. A run that names an ID can't lose its hint
+  this way, since that lookup ignores the host. This was read in the source, not tested.
+
+  To tell this limit from a fault, show that the other run resumed the conversation before
+  the first run exited, and that the first run had lost its connection or was just ending.
+  The host the server lists afterwards proves nothing, since a resume after the first run
+  ended moves the conversation too. Without that evidence, look at the other causes of a
+  missing hint, such as clock drift or a refused password.
 - A conversation should be resumed from the project it was started in. Claude Code exits
   when it resumes a session from another directory. Omnigent guards against that by
   recording each conversation's launch directory under `~/.omnigent/claude-native/`. On a
