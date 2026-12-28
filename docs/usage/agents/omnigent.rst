@@ -36,8 +36,8 @@ by hand, not in CI:
 - On Docker Desktop 29.10.2 for macOS, once, on 29 December 2026, with Omnigent 0.26.0 and
   Claude Code 2.1.352: paddock starting the published server image and clients from the
   bundled image, full turns, ``omnigent setup`` reaching a second project, two clients at
-  once, the resume hint (after ``/clear`` too), and resuming a conversation, including from another :ref:`run directory
-  <usage/agents/omnigent:Signing in and where state lives>`.
+  once, the resume hint (after ``/clear`` too), and resuming a conversation, including from
+  another :ref:`run directory <usage/agents/omnigent:Signing in and where state lives>`.
 - On rootful Docker on Linux: paddock's account and run-directory handling, against a
   pip-installed server and a stub in place of the client.
 
@@ -91,9 +91,7 @@ build with ``Unknown agent: omnigent-claude``. Set the project's own:
 
 You can skip Omnigent's own setup: a client works with Claude Code's ``/login`` alone,
 as in :ref:`The first run <usage/agents/omnigent:The first run>`. Run setup only to
-choose model providers and credentials for Omnigent itself. If you have already signed
-in with ``/login``, setup finds that sign-in and writes its config without asking you
-for a secret.
+choose model providers and credentials for Omnigent itself.
 
 Setup runs in a client's container. Quit every other client first, since two that write
 the config at the same time can lose a change. Then, in a project whose config chooses
@@ -114,13 +112,17 @@ to ``config.yaml``, and any secret you give it to ``secrets.json``, in a :ref:`c
 directory <usage/agents/omnigent:Signing in and where state lives>` that every client
 shares. You run it once: it applies to every later run, in every project.
 
+If you have already signed in with ``/login``, setup may need nothing from you. In the one
+test of this, it found that sign-in and wrote its config without asking for a secret. If
+yours does the same, choose **Quit**.
+
 .. warning::
 
    **A browser sign-in that returns to** ``localhost`` **can't finish**
 
-   The client's container publishes no ports, so your browser can't reach the address the
-   provider sends it back to. Where the provider takes an API key or a token, give setup
-   that instead.
+   This affects ``omnigent setup``, not Claude Code's ``/login``. The client's container
+   publishes no ports, so your browser can't reach the address the provider sends it
+   back to. Where the provider takes an API key or a token, give setup that instead.
 
 If you used this agent with paddock 2.0.0b1, its server and client images hold an older
 Omnigent, and its setup went to a single run directory. After you upgrade paddock:
@@ -167,15 +169,16 @@ Omnigent, and its setup went to a single run directory. After you upgrade paddoc
       git checkout <version>
       docker build -t paddock-omnigent-claude:latest -f images/omnigent-claude.Dockerfile images
 
-4. If you had run ``omnigent setup``, run it once more, as above. paddock doesn't copy the
-   old config across.
+4. If you had run ``omnigent setup`` and still want the providers or credentials you gave
+   it, run it once more, as above: paddock doesn't copy the old config across. ``/login``
+   alone needs no setup.
 
 The old setup's ``config.yaml`` and ``secrets.json`` stay in
 ``~/.local/state/paddock/omnigent/runs/<n>/``, or in
 ``$XDG_STATE_HOME/paddock/omnigent/runs/<n>/`` if that variable is set, until you delete
 them:
 
-- Delete ``secrets.json`` once you have run setup again.
+- Delete ``secrets.json`` once you have run setup again, or decided not to.
 - Keep ``config.yaml`` until ``runs/<n>.host.json`` exists beside the directory. paddock
   takes the host ID from the old file when it writes that one.
 
@@ -456,11 +459,13 @@ page.
 
 Run the command in the project the conversation was started in: Claude Code exits when
 asked to resume a session from another directory. In another project, Omnigent may first
-show a menu that offers **Move conversation to** that project's directory, or **Leave**. It
-may also draw a ``Preparing Claude...`` spinner below the menu, but it is still waiting for
-your choice. Choose **Leave**, which cancels the resume: Omnigent prints ``Error: Resume
-cancelled.`` and exits with code 1, and paddock prints the hint again. Then run the command
-in the original project.
+show a menu that offers **Move conversation to** that project's directory, or **Leave**.
+**Move conversation to** may already be highlighted, so don't press Enter yet. Press the
+down arrow until **Leave** is highlighted, then press Enter. A ``Preparing Claude...``
+spinner below the menu can make it look stuck, but it is still waiting for your choice.
+
+**Leave** cancels the resume: Omnigent prints ``Error: Resume cancelled.`` and exits with
+code 1, and paddock prints the hint again. Then run the command in the original project.
 
 **Leave** also prints a line about a "runner tunnel rejection (HTTP 401)" that suggests
 ``omnigent stop``. Ignore it: the server rejected nothing.
@@ -481,13 +486,14 @@ To continue a conversation without its ID, run paddock with your usual flags and
 conversation after ``/clear`` in a run you resumed by ID. The picker lists only the
 conversations of one host, the one this run's run directory registers as. Once a run has
 ended, resuming its conversation from another run directory moves the conversation to that
-directory's host. So look for it under the run that last resumed it, not the one that
-started it.
+directory's host. So look for it from the run directory that last resumed it, not
+the one that started it.
 
 If a conversation is missing from the picker, quit the other clients and try again: the
 run then takes ``runs/1``. If it is still missing, try again with one other client open, so
 that the run takes ``runs/2``, and so on for each further run directory you have. If you
-know the conversation's ID, resume it by ID instead, which works from any run directory.
+know the conversation's ID, resume it by ID instead, which doesn't depend on the run
+directory.
 
 When you quit a new conversation, Omnigent prints a resume command of its own first,
 ``omnigent claude --server <URL> --resume <ID>``. Don't run it on your host: its URL works
