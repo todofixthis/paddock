@@ -1,8 +1,14 @@
 # Check Omnigent's shared setup and resume hint in real containers
 
-These checks run the parts of this branch that no container has run yet: the rebuilt
+These checks run the parts of this branch that only a real container shows: the rebuilt
 image, the shared setup, one host per run directory, and resuming. Work through them in
 order, because later checks use what earlier ones leave. Check 14 is optional.
+
+Every check passed once, on 29 December 2026, on a machine with no earlier Omnigent data:
+see "Results from 29 December 2026". Run the checks again after a change to what they
+cover. A machine that paddock 2.0.0b1's Omnigent server has used can also close the two
+gaps that run left. There, "Back up the server", check 1's step 3, and the old-ID cases
+in checks 3, 8 and 12 are the parts that matter most.
 
 If another agent runs these checks for you, fill this in first. Blank means no:
 
@@ -34,6 +40,9 @@ project shares. They leave these changes behind:
 
 - Run the commands in bash or zsh, in the order given.
 - "Type" means type the text in Claude Code, press Enter, and wait for the reply.
+- If Claude Code asks `Try the new fullscreen renderer?` before its prompt, press Esc,
+  then type. `Yes` would change a setting in the Claude Code volume that every project
+  shares.
 - `<ID>` stands for a conversation ID that a run printed.
 - "The hint" means the last two lines a run prints:
 
@@ -182,14 +191,17 @@ uv sync --group=dev
 ### Create the scratch projects
 
 Still in the checkout, create two scratch projects and the settings each terminal
-loads. The empty config file keeps your own paddock config out of the checks.
+loads. The empty config file keeps your own paddock config out of the checks. The first
+line asks uv where the checkout's virtual environment is, because `UV_PROJECT_ENVIRONMENT`
+can move it away from `.venv`.
 
 ```bash
+VENV="$(uv run --no-sync python -c 'import sys; print(sys.prefix)')"
 CHECKS="$HOME/paddock-omnigent-checks"
 mkdir -p "$CHECKS/omni-check-a" "$CHECKS/omni-check-b" "$CHECKS/config-home/paddock"
 touch "$CHECKS/config-home/paddock/config.toml"
 cat > "$CHECKS/env.sh" <<EOF
-. "$PWD/.venv/bin/activate"
+. "$VENV/bin/activate"
 export CHECKS="$CHECKS"
 export REPO="$PWD"
 export STATE="${XDG_STATE_HOME:-$HOME/.local/state}/paddock/omnigent"
@@ -249,14 +261,18 @@ Run this line first in every new terminal you use for the checks:
 ### Confirm the preparation
 
 ```bash
+echo "$VIRTUAL_ENV"
 command -v paddock
 env | grep '^PADDOCK_'
 paddock --agent=omnigent-claude --image=paddock-omnigent-claude:checks --dry-run
 ```
 
-Expected: the first command prints a path that ends in `.venv/bin/paddock`, inside your
-checkout. The second prints nothing; if it prints a variable, `unset` it. The third ends
-in a `docker run` line for `paddock-omni-check-a-omnigent-claude`, whose last words are
+Expected: the first command prints the checkout's virtual environment, and the second
+prints the same directory followed by `/bin/paddock`. If the second prints another path,
+such as `~/.local/bin/paddock`, the settings didn't load and the checks would run another
+install: stop here and paste the output. The third prints nothing; if it prints a
+variable, `unset` it. The fourth ends in a `docker run` line for
+`paddock-omni-check-a-omnigent-claude`, whose last words are
 `omnigent claude --server http://paddock-server-omnigent:8000`.
 
 ### Record what earlier versions left
@@ -571,8 +587,8 @@ Expected:
 - Check 9's messages were on screen in step 4.
 - Claude Code replied `pukeko` in terminal 2.
 - Terminal 2's run ended with the hint from check 9.
-- The list still shows check 9's conversation against `paddock-1`. Another host there is
-  worth reporting, and isn't a failure.
+- The list shows check 9's conversation against `paddock-2`, the host that resumed it.
+  Another host there is worth reporting, and isn't a failure.
 
 **Paste back:** the two `Mounting … -> /root/.omnigent:rw` lines, whether check 9's messages
 were on screen in step 4, both replies, both hints, and the output of step 7. If the
@@ -666,7 +682,8 @@ Sends 1 message.
    ```
 
 2. Type `Reply with only: fork`.
-3. Type `/fork`. If this Claude Code doesn't have it, type `/exit` and say so.
+3. Type `/fork`. If this Claude Code doesn't have it, or answers `Usage: /fork <directive>`,
+   say so and go on to step 4. Don't give it a directive, which would send another message.
 4. Type `/exit`.
 5. List the conversations:
 
@@ -696,14 +713,16 @@ alone would move the conversation from check 9.
    ```
 
 2. Run the hint from check 9.
-3. If a menu titled `Resume from another directory` appears, copy it. Press the down arrow
-   until `Leave` is highlighted, then press Enter.
+3. If a menu titled `Resume from another directory` appears, copy it. Omnigent may draw
+   a `Preparing Claude...` spinner below the menu while the menu still waits: nothing has
+   been chosen. Press the down arrow until `Leave` is highlighted, then press Enter.
 4. If Claude Code opens instead, type `/exit`.
 
 Expected, from Omnigent's source: the menu offers `Move conversation to …/omni-check-b`
 and `Leave`, and doesn't offer to switch directory. `Leave` prints
 `Resume cancelled.`, the exit marker has a code other than 0, and paddock prints the hint
-again.
+again. Omnigent also prints a line about a "runner tunnel rejection (HTTP 401)" that
+suggests `omnigent stop`. Nothing was rejected, so don't run that command.
 
 **Paste back:** the menu word for word, or what happened instead, and everything printed
 after it.
@@ -760,3 +779,44 @@ on a real Omnigent database. You need the full backup, with a `server-data.tgz`.
 
 4. From then on, start only the paddock you used before the checks. This branch would
    upgrade the database again.
+
+## Results from 29 December 2026
+
+An agent ran every check on macOS with Docker Desktop 29.10.2 and Claude Code 2.1.352,
+at commit `91af8e1`. A person signed Claude Code in, and allowed the agent to send
+messages. The machine had no Omnigent server, volume or state before the checks, so
+"Back up the server" found nothing to back up.
+
+| Check | Result |
+| --- | --- |
+| 1 | Pass. `omni --version` printed `omnigent 0.26.0`, and the server ran `v0.26.0`. |
+| 2 | Pass. Claude Code replied `kia ora`, nothing asked for `omnigent setup`, and `config/` stayed empty. |
+| 3 | Pass. `paddock-1` had the ID in `runs/1.host.json`. `runs/1` had no old ID, so the rename is NOT TESTED. |
+| 4 | Pass. Omnigent's line and the hint gave one ID. |
+| 5 | Pass. Both clocks gave the same second. |
+| 6 | Pass. Setup found the Claude sign-in and wrote `config/config.yaml`. No secret was entered, and `runs/1/` held neither file. |
+| 7 | Pass. The checksums matched, and the list showed the Claude sign-in. |
+| 8 | Pass. `paddock-1` and `paddock-2` were online with different IDs, and each hint's ID was listed against its own host. |
+| 9 | Pass. The earlier message was on screen, Claude Code replied `pukeko`, and both runs gave the same hint. |
+| 10 | Pass. Terminal 1 replied `unknown`. Terminal 2 mounted `runs/2`, showed check 9's messages, replied `pukeko`, and ended with check 9's hint. |
+| 11 | Pass. The hint matched Omnigent's line, the older conversation was marked `cleared`, and the resumed run showed `two` and not `one`. |
+| 12 | Pass. `HOSTS` kept two lines, `paddock-2` took a new ID, and its conversations stayed with it. |
+| 13 | Recorded. `/fork` answered `Usage: /fork <directive>` and created no conversation, so the hint named the original. |
+| 14 | Pass. The menu offered `Move conversation to …/omni-check-b` and `Leave`. `Leave` printed `Error: Resume cancelled.`, the exit code was 1, and paddock printed the hint again. |
+
+The run also showed these things:
+
+- After check 10, the server listed check 9's conversation against `paddock-2`, the host
+  that resumed it, and not against `paddock-1`.
+- In check 14, `Leave` also printed a line about a "runner tunnel rejection (HTTP 401)"
+  that suggests `omnigent stop`. Nothing had been rejected.
+- In check 6, the agent stopped the setup container with `docker rm -f` after it had read
+  the screen, and never chose `Quit`. That departs from the check and isn't a precedent:
+  it did no harm only because setup had found the sign-in and written its config already.
+- On one resumed run, Claude Code asked `Try the new fullscreen renderer?` before its
+  prompt. The agent's typing closed it without choosing `Yes`.
+
+These parts are still unverified, because the machine had no earlier Omnigent data:
+
+- the 0.26.0 server opening a database that an older server wrote;
+- a host from an earlier version being renamed `paddock-1` or `paddock-2`.
