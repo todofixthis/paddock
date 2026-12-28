@@ -1,11 +1,13 @@
 ---
 name: e2e-testing
-description: Use when checking paddock end to end — a manual, smoke or integration check that runs the real `paddock` command against real Docker containers rather than unit tests — including in a Claude Code cloud session where no docker daemon is running and image pulls fail.
+description: Use when checking paddock end to end — a manual, smoke or integration check that runs the real `paddock` command against real Docker containers rather than unit tests — including in a Claude Code cloud session where no docker daemon is running and image pulls fail. Also use after a change to paddock's Omnigent agent, server, image or version.
 ---
 
 # E2E testing paddock
 
-After a change to Omnigent's shared setup, host identities, run directories or resume hint, or to the Omnigent image, follow [omnigent-checks.md](omnigent-checks.md) instead of the rest of this skill. It has its own preparation, needs a machine that can pull from Docker Hub and GHCR, and changes the user's real Omnigent data.
+After a change to Omnigent's shared setup, host identities, run directories or resume hint, to its client or server class, or to its image or version, follow [omnigent-checks.md](omnigent-checks.md) for the Omnigent part of the change. The runbook uses the user's real Omnigent server and account, and upgrades the server's database one way. So get the user's go-ahead before you start it, unless they asked for these checks by name. If you can't ask, don't start it, and report its checks as not run.
+
+The rest of this skill still applies to everything else you check. Its notes on pseudo-terminals, and on environments that can't build or pull images, apply to the runbook too.
 
 Run `.agents/skills/e2e-testing/scripts/preflight.sh` from the repo root first. It starts dockerd when none is running, pulls the base image, syncs the venv, and fails on any stray `PADDOCK_*` variable: an unknown name is a fatal config error, and a known one silently overrides the scenario's config, which is worse.
 ## Images

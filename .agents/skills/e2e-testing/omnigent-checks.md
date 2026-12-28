@@ -5,7 +5,17 @@ agent: the bundled image, the shared setup, one host per run directory, and resu
 them after a change to any of these:
 
 - Omnigent's shared setup, host identities, run directories or resume hint;
-- the Omnigent image, client or server, including a new Omnigent version.
+- its client or server class;
+- its image or version.
+
+They need a machine where all three of these hold:
+
+- it can pull images from Docker Hub and GHCR;
+- the steps of an image build have network access;
+- a person can sign Claude Code in.
+
+On any other machine, don't start. Report the checks as not run, and ask the maintainer to
+run them.
 
 "The checkout" means the paddock checkout that holds the change. Work through the checks in
 order, because later checks use what earlier ones leave. Check 14 is optional.
@@ -19,7 +29,8 @@ paddock 2.0.0b1's Omnigent server:
 On such a machine, "Back up the server", check 1's step 3, and the old-ID cases in checks 3,
 8 and 12 are the parts that matter most.
 
-If another agent runs these checks for you, fill this in first. Blank means no:
+If an agent runs these checks for you, fill this in first. A person fills it in; an agent
+never does. Blank means no:
 
 **Agent may send messages: yes / no** →
 
@@ -50,6 +61,10 @@ project shares. They leave these changes behind:
 ## Conventions
 
 - Run the commands in bash or zsh, in the order given.
+- Paddock gives every container it runs for a client a terminal, so a run whose input isn't
+  a terminal fails, and only after the server has started and upgraded its database. An
+  agent needs terminals it can type in, such as tmux panes: one for each terminal the
+  checks name, three in all. Without them, don't start, and report every check as not run.
 - "Type" means type the text in Claude Code, press Enter, and wait for the reply.
 - If Claude Code asks `Try the new fullscreen renderer?` before its prompt, press Esc,
   then type. `Yes` would change a setting in the Claude Code volume that every project
@@ -73,12 +88,61 @@ project shares. They leave these changes behind:
 
 ### Quit every client
 
-Quit every running Omnigent client, then confirm that none is left. This command must
-print nothing:
+List the running Omnigent clients:
 
 ```bash
 docker ps --filter name=omnigent-claude --format '{{.Names}}'
 ```
+
+If it prints an error, stop here and paste it. If it prints a name, a person quits that
+client, then runs the command again until it prints nothing. An agent never stops a client
+it didn't start: it stops here and asks.
+
+### Identify the checkout and its versions
+
+Do this before the backup, so that a stop here leaves the server as it was.
+
+1. In the checkout, with the change you are checking checked out, print what it holds:
+
+   ```bash
+   git status --short
+   git log -1 --oneline
+   ```
+
+2. Print the Omnigent versions it uses:
+
+   ```bash
+   grep '^ARG OMNIGENT_VERSION=' images/omnigent-claude.Dockerfile
+   grep 'DEFAULT_IMAGE = ' src/paddock/agents/omnigent/__init__.py
+   ```
+
+   Expected: one line each, with the same version, apart from the `v` before the second.
+   **If the versions differ, or either command prints nothing, stop here and paste the
+   output. Don't start paddock.**
+
+   Below, "the checkout's Omnigent version" is the first line's version, and "the
+   checkout's server image" is the image the second line names.
+
+3. See whether a server exists, running or stopped:
+
+   ```bash
+   docker ps -a --filter 'name=^paddock-server-omnigent$' --format 'server: {{.Names}}'
+   ```
+
+   If it prints an error, stop here and paste it. If it prints nothing, go to "Back up the
+   server".
+
+4. Print the server's image:
+
+   ```bash
+   docker inspect --format '{{.Config.Image}}' paddock-server-omnigent
+   ```
+
+   **If its version is newer than the checkout's Omnigent version, or you can't tell, stop
+   here and paste the output.** The checkout would replace that server with an older one,
+   which would refuse the database.
+
+**Paste back:** the output of every step you ran.
 
 ### Back up the server
 
@@ -91,6 +155,9 @@ can use your server's data.
 Run this section in a new terminal, before you load any settings. In a terminal that has
 loaded the checks' settings, step 3 would read their empty config instead of yours.
 
+**If a `docker` command in this section prints an error, stop here and paste it.** An error
+is not an empty list.
+
 1. See whether you already have a backup:
 
    ```bash
@@ -102,8 +169,8 @@ loaded the checks' settings, step 3 would read their empty config instead of you
      again: the backup holds the data from before the upgrade, and a new one would not. Go
      to "Install the checkout".
    - **Both exist, but the backup is from an earlier run of the checks, or you don't know.**
-     Stop here. It may not hold your newest data. A person decides whether to keep it, or to
-     move the directory aside and start again.
+     Stop here. It may not hold your newest data. A person moves the directory aside, which
+     keeps it. Then start this section again.
    - **Only the directory exists.** An earlier attempt failed part-way. Stop here. A person
      decides whether to move the directory aside and start again.
 
@@ -195,27 +262,11 @@ and delete it once the paddock you use every day runs the upgraded server and wo
 
 ### Install the checkout
 
-In the checkout, with the change you are checking checked out, confirm what it holds, then
-install it:
+In the checkout, install it:
 
 ```bash
-git status -sb
-git log --oneline -1
 uv sync --group=dev
 ```
-
-Print the Omnigent versions it uses:
-
-```bash
-grep '^ARG OMNIGENT_VERSION=' images/omnigent-claude.Dockerfile
-grep 'DEFAULT_IMAGE = ' src/paddock/agents/omnigent/__init__.py
-```
-
-Expected: one line each, with the same version, apart from the `v` before the second. Below,
-"the checkout's Omnigent version" is the first line's version, and "the checkout's server
-image" is the image the second line names.
-
-**Paste back:** the output of both commands.
 
 ### Create the scratch projects
 
@@ -311,11 +362,14 @@ Do this before anything changes it:
 ```bash
 ls -l "$STATE" "$STATE/config" "$STATE/runs/1"
 grep -r --include=config.yaml host_id "$STATE/runs"
+cat "$STATE"/runs/*.host.json; echo
 ```
 
 Expected: a list for each directory that exists, and `No such file or directory` for
-each path that doesn't. The last command prints the host ID each run directory already
-has, if any. Checks 3, 8 and 12 call these the old IDs.
+each path that doesn't. The second command prints the host ID that each run directory's old
+`config.yaml` holds, if any. Checks 3, 8 and 12 call these the old IDs. The third prints
+the ID and name of each host that an earlier run of paddock recorded. If there are none, it
+prints `No such file or directory` or `no matches found`.
 
 **Paste back:** the output of the last two steps.
 
@@ -399,6 +453,10 @@ Expected: `runs/1.host.json` and the `HOSTS` list give the same ID for `paddock-
 rest depends on whether `runs/1` had an old ID. Compare IDs without dashes or a `host_`
 prefix.
 
+If check 1 already listed `paddock-1`, its ID must be the one listed there. A new ID is a
+failure, even if everything else is as expected. This run then shows only that the host is
+kept: report registering a new host as NOT TESTED.
+
 - **`runs/1` had an old ID, and check 1 listed it.** The ID is still the old one, and
   `HOSTS` has as many lines as in check 1. If the host had another name there, it has been
   renamed `paddock-1`.
@@ -454,7 +512,16 @@ Sends no messages.
 Claude's default, and then later checks and later runs are charged to that key. So add as
 little as possible, and don't change the default for Claude.
 
-1. Start setup:
+1. Record the shared config as it is before setup:
+
+   ```bash
+   ls -l "$STATE/config"
+   shasum -a 256 "$STATE/config/config.yaml"
+   ```
+
+   If there is no `config.yaml` yet, the second command prints `No such file or directory`.
+
+2. Start setup:
 
    ```bash
    paddock --agent=omnigent-claude --image=paddock-omnigent-claude:checks omnigent setup
@@ -468,18 +535,22 @@ little as possible, and don't change the default for Claude.
      asks for one. Use an API key or a token: a browser sign-in that returns to `localhost`
      can't finish in the container.
 
-2. List what it wrote:
+3. List what it wrote:
 
    ```bash
    ls -l "$STATE/config" "$STATE/runs/1"
+   shasum -a 256 "$STATE/config/config.yaml"
    ```
 
 Expected: `config/` holds `config.yaml` and, if you entered a secret, `secrets.json` with
 mode `-rw-------`. `runs/1/` holds neither. If "Record what earlier versions left" listed
 either file in `runs/1/`, it is still there with the same size and time.
 
-**Paste back:** the output of step 2, whether setup found existing credentials, and whether
-you entered a secret (not the secret).
+If step 1 printed a checksum and step 3 prints the same one, setup wrote nothing this time:
+report "already set up; writing NOT TESTED", not a pass.
+
+**Paste back:** the output of steps 1 and 3, whether setup found existing credentials,
+and whether you entered a secret (not the secret).
 
 ## 7. A second project sees the same setup
 
@@ -547,6 +618,8 @@ Expected:
   the ID in terminal 2's against `paddock-2`.
 - If `runs/2` had an old ID, `paddock-2` still has it, apart from any dashes or `host_`
   prefix.
+- If check 1 already listed `paddock-2`, its ID is the one listed there. A new ID is a
+  failure.
 
 **Paste back:** the two `Mounting … -> /root/.omnigent:rw` lines, both replies, the output
 of step 4, and both hints.
@@ -652,8 +725,11 @@ and which messages step 7 showed.
 
 ## 12. A lost identity file adds no host
 
-Needs `runs/2.host.json`, which check 8 creates. Sends no messages. **This check permanently replaces the ID of your real host `paddock-2`**,
-and moves its conversations to the new ID. Skip it if you don't want that.
+Needs check 8, in this run of the checks: a `runs/2.host.json` from an earlier run isn't
+enough. Sends no messages. **This check permanently replaces the ID of your real host
+`paddock-2`**, and moves its conversations to the new ID. Skip it if you don't want that.
+An agent skips it, and reports it as not run, unless a person has agreed to replace that
+host's ID.
 
 1. In terminal 1, start a client and leave it open, so that it holds `runs/1`:
 
