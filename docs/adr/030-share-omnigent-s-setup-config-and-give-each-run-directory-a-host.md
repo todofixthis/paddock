@@ -56,10 +56,13 @@ These facts were read in omnigent 0.26.0's source:
   to. If that runner is online, the client reuses it and the host doesn't change. If it is
   offline or cleared, the client launches a runner on its own host, and the server then
   lists the conversation under that host.
+- With `OMNIGENT_DISABLE_KEYRING=1`, Omnigent stores secrets only in `secrets.json` under
+  `OMNIGENT_CONFIG_HOME`, and gives that file mode `0600`. No secret has been entered in a
+  real container.
 
 Checks on 2026-12-29 ran paddock itself at commit 91af8e1, with real containers on macOS:
-Docker Desktop 29.10.2, omnigent 0.26.0 and Claude Code 2.1.352. The machine had no earlier
-Omnigent data. Each check ran once, and showed:
+Docker 29.10.2 (`docker --version`) on Docker Desktop, omnigent 0.26.0 and Claude Code
+2.1.352. The machine had no earlier Omnigent data. Each check ran once, and showed:
 
 - `omnigent setup`, run in one project, wrote the shared `config.yaml`, and a client in a
   second project read the same file.

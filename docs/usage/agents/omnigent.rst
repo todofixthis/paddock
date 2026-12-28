@@ -33,11 +33,11 @@ one server that their hosts connect to. paddock runs it in two containers:
 Omnigent support is a beta in this release, developed against Omnigent 0.23.0. Checked
 by hand, not in CI:
 
-- On Docker Desktop 29.10.2 for macOS, once, on 29 December 2026, with Omnigent 0.26.0 and
-  Claude Code 2.1.352: paddock starting the published server image and clients from the
-  bundled image, full turns, ``omnigent setup`` reaching a second project, two clients at
-  once, the resume hint (after ``/clear`` too), and resuming a conversation, including from
-  another :ref:`run directory <usage/agents/omnigent:Signing in and where state lives>`.
+- On Docker 29.10.2 (``docker --version``) on Docker Desktop for macOS, once, on 29 December
+  2026, with Omnigent 0.26.0 and Claude Code 2.1.352: paddock starting the
+  published server image and clients from the bundled image, full turns, ``omnigent setup``
+  reaching a second project, two clients at once, the resume hint (after ``/clear`` too),
+  and resuming a conversation, including from another :ref:`run directory <usage/agents/omnigent:Signing in and where state lives>`.
 - On rootful Docker on Linux: paddock's account and run-directory handling, against a
   pip-installed server and a stub in place of the client.
 
@@ -114,7 +114,7 @@ shares. You run it once: it applies to every later run, in every project.
 
 If you have already signed in with ``/login``, setup may need nothing from you. In the one
 test of this, it found that sign-in and wrote its config without asking for a secret. If
-yours does the same, choose **Quit**.
+yours does the same and you have no other provider to add, choose **Quit**.
 
 .. warning::
 
