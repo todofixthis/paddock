@@ -7,11 +7,19 @@ description: Use when checking paddock end to end — a manual, smoke or integra
 
 After a change to Omnigent's shared setup, host identities, run directories or resume hint, to its client or server class, or to its image or version, follow [omnigent-checks.md](omnigent-checks.md) for the Omnigent part of the change. The runbook uses the user's real Omnigent server and account, and upgrades the server's database one way. So get the user's go-ahead before you start it, unless they asked for these checks by name. If you can't ask, don't start it, and report its checks as not run.
 
-Outside the runbook, never run paddock with the Omnigent agent or its server, even with a container command, except with `--dry-run`, which starts nothing and signs in to nothing. A scratch `HOME` doesn't isolate such a run, because the server's container and its data volume belong to the Docker daemon: a missing or stopped server is created from the checkout's image on the user's real data, which can upgrade the database with no backup; and against a running server, a scratch `HOME` has no stored password, so paddock can reset the shared account's password, which signs out running clients, then register a new host ID as `paddock-1`, which replaces the user's real host of that name. Never run a `docker volume rm` that paddock prints: it deletes the server's data.
+Paddock's server containers are singletons: each server is one container, `paddock-server-<key>`, with `paddock-server-<key>-…` volumes, and both belong to the Docker daemon. So a scratch `HOME` doesn't isolate a real run that uses a server, which is an accepted trade-off: detect a server and raise it with the user, never work around it. A run uses a server when its agent has one, as `opencode` and `omnigent-claude` do, or when `--agent-server` or the scenario's config names one, even with a container command. After the preflight script below, and before each real run that uses a server, outside the runbook, run both commands in the scenario's environment, since `env -i` and a scratch `HOME` can select a different Docker daemon from your shell's:
+
+```bash
+env -i PATH="$PATH" HOME="$S/home" docker ps -a --filter 'name=^paddock-server-' --format '{{.Names}} {{.Status}}'
+env -i PATH="$PATH" HOME="$S/home" docker volume ls -q --filter 'name=^paddock-server-'
+```
+
+If either prints a name that an earlier run of yours didn't create, or fails, stop. Tell the user what it printed, which check needs the real run, and what the run would do to that server, then do the run only if they agree. If you can't ask, report the check as not run. What the run would do: paddock removes a stopped server and creates one from the scenario's config on the existing volumes, and creates a missing one the same way. For Omnigent that upgrades the database one way with no backup, and the run then fails to sign in from a scratch `HOME`, so offer the runbook, which makes the backup. Against a running Omnigent server, a scratch `HOME` holds no stored password, so paddock resets the shared account's password, which signs out every running client, and registers a new host ID as `paddock-1`, which replaces the user's host of that name. A running OpenCode server stops the run unless the workdir lies under one of its mounts, which a scenario directory rarely does. Never rename, stop, remove or recreate a server you didn't create, never point Docker at another daemon to avoid one, and never run a `docker rm -f` or `docker volume rm` that paddock prints for one. If neither command prints `paddock-server-<key>` or a `paddock-server-<key>-…` volume for the server the run uses, the run creates that server, and Cleanup removes it. A `--dry-run` starts nothing and signs in to nothing, so it needs no such check.
 
 The rest of this skill still applies to everything else you check. The runbook sets its own terminal and machine requirements, and the recipes in this skill don't meet them. Nor does the runbook need the preflight script below, which fails on a machine without `timeout`, such as stock macOS.
 
 Run `.agents/skills/e2e-testing/scripts/preflight.sh` from the repo root first. It starts dockerd when none is running, pulls the base image, syncs the venv, and fails on any stray `PADDOCK_*` variable: an unknown name is a fatal config error, and a known one silently overrides the scenario's config, which is worse.
+
 ## Images
 
 Only `mcr.microsoft.com` is reachable through the cloud egress proxy; Docker Hub, ECR Public and GHCR serve blobs from blocked CDN hosts. The base image is `mcr.microsoft.com/azurelinux/base/core:3.0` (`DEFAULT_E2E_IMAGE` in the preflight script). Build custom images `FROM` the base image, which needs no network, and tag them with a run-specific prefix.
@@ -72,4 +80,13 @@ A run of an agent that names its session prints a resume hint after the end mark
 
 ## Cleanup
 
-Remove only what the run created, guarding each against an empty list: `docker rm -f $(docker ps -aq --filter name=<prefix>)` and `docker rmi $(docker images -q --filter reference='<prefix>*')`. Never remove the base image; other sessions may share the daemon.
+Remove only what the run created, guarding each against an empty list: `docker rm -f $(docker ps -aq --filter name=<prefix>)` and `docker rmi $(docker images -q --filter reference='<prefix>*')`. Never remove the base image; other sessions may share the daemon. The name prefix doesn't match a server. Remove server `<key>` only if, before your first run that used it, neither server command above printed `paddock-server-<key>` or a `paddock-server-<key>-…` volume. Run the removal in the same environment as those commands, or it can delete the user's server on another daemon:
+
+```bash
+D=(env -i PATH="$PATH" HOME="$S/home" docker)
+"${D[@]}" rm -f paddock-server-<key>
+"${D[@]}" volume ls -q --filter 'name=^paddock-server-<key>-' | while read -r v; do "${D[@]}" volume rm "$v"; done
+"${D[@]}" network rm paddock-server-<key>
+```
+
+Otherwise leave that server, its volumes and its network, and tell the user what the run changed. Leave `paddock-client-…` volumes either way and name them in your report: neither server command lists them, so you can't tell whose they are.
