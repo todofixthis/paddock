@@ -41,11 +41,11 @@ Three ways were weighed. The maintainer chose the first.
    producer and several readers, which is the case a model serves. Both directions of the
    library get real use.
 2. **Model every schema, the per-source ones included.** Rejected. A per-source schema
-   takes `base_dir` and `check_paths` when the run starts, and must keep an unset key apart
-   from `None` so that the merge does not overwrite a lower source. A model is a class,
-   and `FilterField` takes no argument at validation time. The Filters guide says to keep
-   a `FilterMapper` in these cases. This approach would find more faults in the library
-   and leave paddock with code it should not keep.
+   takes `base_dir` and `check_paths` when the run starts. A model is a class, and
+   `FilterField` takes no argument at validation time. The allowlist and the merge also
+   read each source's result as a dict, by key, so a per-source model's types would
+   reach no reader. This approach would find more faults in the library and leave paddock
+   with code it should not keep.
 3. **Model only small values, such as the `agent` table or a server's settings.**
    Rejected. It leaves the readers on dict access, so paddock gains little, and it
    exercises `FilterField` on two or three fields.
