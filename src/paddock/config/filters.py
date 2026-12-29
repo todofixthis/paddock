@@ -334,13 +334,10 @@ class VolumeMap(BaseFilter[dict[str, VolumeSpec]]):
                     sub_key=sub_key,
                 ),
             )
-            container_spec = cast(
-                VolumeSpec | None,
-                self._filter(
-                    raw_container,
-                    Volume(home_dir=self._container_home_dir),
-                    sub_key=sub_key,
-                ),
+            container_spec = self._filter(
+                raw_container,
+                Volume(home_dir=self._container_home_dir),
+                sub_key=sub_key,
             )
             if host_path is not None and container_spec is not None:
                 result[str(host_path)] = container_spec
