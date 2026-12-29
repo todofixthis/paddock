@@ -13,6 +13,7 @@ license = "MIT"
 dependencies = [
     "phx-class-registry>=6.0.0,<6.1.0",
     "phx-filters>=4.0.0b1,<5",
+    "phx-filters-pydantic>=1.0.0b1,<2",
 ]
 
 # :see: https://pypi.org/classifiers/
@@ -184,4 +185,4 @@ system-certs = true
 exclude-newer = "3 days"
 # todofixthis releases skip the wait (ADR 030 in todofixthis/cookiecutter-py),
 # so these exemptions stay once a release is 3 days old.
-exclude-newer-package = { phx-class-registry = false, phx-filters = false }
+exclude-newer-package = { phx-class-registry = false, phx-filters = false, phx-filters-pydantic = false }
