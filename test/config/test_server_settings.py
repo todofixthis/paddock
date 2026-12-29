@@ -93,7 +93,6 @@ def test_build_defaults_match_the_top_level_build(tmp_path: Path) -> None:
     dockerfile = tmp_path / "Dockerfile"
     dockerfile.write_text("FROM scratch\n")
     settings = _settings({"image": "i", "build": {"dockerfile": str(dockerfile)}})
-    assert settings.build == BuildConfig(dockerfile=dockerfile.resolve())
     assert settings.build == BuildConfig(
         args={}, context=None, dockerfile=dockerfile.resolve(), policy="if-missing"
     )

@@ -224,7 +224,7 @@ def test_build_context_none_unchanged(tmp_path: Path) -> None:
 def test_standard_schema_accepts_minimal(
     assert_filter_passes: Callable[..., FilterRunner],
 ) -> None:
-    """In per-source mode the schema accepts arbitrarily incomplete configs."""
+    """A source's schema accepts an arbitrarily incomplete config."""
     assert_filter_passes(
         standard_config_schema(base_dir=Path.cwd()),
         {"image": "ubuntu:22.04"},
@@ -235,7 +235,7 @@ def test_standard_schema_accepts_minimal(
 def test_standard_schema_accepts_empty(
     assert_filter_passes: Callable[..., FilterRunner],
 ) -> None:
-    """Per-source mode allows an entirely empty dict — sources may contribute nothing."""
+    """A source may contribute nothing, so an empty dict is valid."""
     assert_filter_passes(
         standard_config_schema(base_dir=Path.cwd()), {}, skip_value_check
     )
@@ -372,7 +372,7 @@ def test_every_directive_is_accepted_by_the_schema(tmp_path: Path) -> None:
     dockerfile.write_text("")
     path_leaves = {"build.context": str(tmp_path), "build.dockerfile": str(dockerfile)}
     other_leaves: dict[str, object] = {
-        "build.args": ["x"],
+        "build.args": {"A": "x"},
         "build.policy": BUILD_POLICIES[0],
     }
     for directive in allowlist_directives():
@@ -663,5 +663,29 @@ def test_user_global_section_accepts_server_settings(
     assert_filter_passes(
         user_config_schema(base_dir=tmp_path),
         '[agents.y.server]\nimage = "i"\n',
+        skip_value_check,
+    )
+
+
+def test_build_args_array_is_rejected_by_its_source(
+    assert_filter_errors: Callable[..., FilterRunner],
+) -> None:
+    """Build args as an array fail in the source that set them, by its key."""
+    assert_filter_errors(
+        _per_source_schema(),
+        {"build": {"args": ["A=1"]}},
+        {"build.args": [f.Type.CODE_WRONG_TYPE]},
+        skip_value_check,
+    )
+
+
+def test_server_build_args_array_is_rejected_by_its_source(
+    assert_filter_errors: Callable[..., FilterRunner],
+) -> None:
+    """A server's build args as an array fail in the user config's schema."""
+    assert_filter_errors(
+        _server_schema(),
+        _server({"build": {"args": ["A=1"]}}),
+        {"agents.x.server.build.args": [f.Type.CODE_WRONG_TYPE]},
         skip_value_check,
     )

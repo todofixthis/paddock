@@ -51,7 +51,7 @@ def _build_schema(base_dir: Path, check_paths: bool) -> f.FilterMapper:
     """
     return f.FilterMapper(
         {
-            "args": f.FilterRepeater(f.Unicode),
+            "args": f.Type(dict) | f.FilterRepeater(f.Unicode),
             "context": f.Unicode | HostPath(base_dir, check_paths, is_dir=True),
             "dockerfile": (
                 f.NotEmpty(allow_none=True)
@@ -72,7 +72,7 @@ _server_settings_schema = f.FilterMapper(
     {
         "build": f.FilterMapper(
             {
-                "args": f.FilterRepeater(f.Unicode),
+                "args": f.Type(dict) | f.FilterRepeater(f.Unicode),
                 "context": f.Unicode | AbsoluteHostPath,
                 "dockerfile": (
                     f.NotEmpty(allow_none=True) | f.Unicode | AbsoluteHostPath
