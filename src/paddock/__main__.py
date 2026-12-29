@@ -6,7 +6,6 @@ import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
 from class_registry.base import BaseRegistry
 
@@ -18,6 +17,7 @@ from paddock.cli import parse_args
 from paddock.config.errors import ConfigError, PaddockEnvironmentError
 from paddock.config.filters import VolumeSpec
 from paddock.config.loader import ConfigLoader, ResolvedConfig
+from paddock.config.model import BuildConfig, Config
 from paddock.config.project_dir import ProjectDirManager
 from paddock.docker.builder import DockerCommandBuilder
 from paddock.docker.factory import ImageSourceFactory
@@ -133,7 +133,7 @@ def _start_server(
     key = server.SERVER_KEY
     if pairing.is_paired:
         DockerCommandBuilder.check_paired_network(
-            resolved.config.get("network"),
+            resolved.config.network,
             agent_key=resolved.agent_key,
             server_key=key,
         )
@@ -208,21 +208,22 @@ def _prepare_run(
     return {}
 
 
-def _prepare_image(config: dict[str, Any], agent: BaseAgent) -> None:
+def _prepare_image(config: Config, build: BuildConfig, agent: BaseAgent) -> None:
     """Build or pull the image as ``build.policy`` requires, or exit.
 
     A failed build or pull exits with Docker's status, Docker having already
     printed why.
 
     Args:
-        config: The merged config; must contain ``build``.
+        config: The merged config, for the image to refresh.
+        build: The merged config's ``build`` table.
         agent: The resolved agent, whose build args a build passes.
     """
     source = ImageSourceFactory.from_config(
-        config["build"], agent_build_args=agent.get_build_args(), environ=os.environ
+        build, agent_build_args=agent.get_build_args(), environ=os.environ
     )
     try:
-        refreshed = source.refresh(config["image"])
+        refreshed = source.refresh(config.image)
     except subprocess.CalledProcessError as e:
         sys.exit(e.returncode)
     outcome = "triggered" if refreshed else "skipped (up to date)"
@@ -292,8 +293,8 @@ def run(
         )
         # Before the client prepares the run: the preparation may change
         # its server, which a run that then has no image must not do.
-        if not parsed.dry_run and config.get("build"):
-            _prepare_image(config, agent)
+        if not parsed.dry_run and config.build is not None:
+            _prepare_image(config, config.build, agent)
         run_volumes = _prepare_run(agent, connection, workdir, dry_run=parsed.dry_run)
         with ProjectDirManager(
             workdir,
@@ -308,14 +309,14 @@ def run(
                 connection=connection,
                 run_volumes=run_volumes,
             )
-            logger.info("Using image: %s", config["image"])
+            logger.info("Using image: %s", config.image)
             logger.info("Agent: %s", resolved.agent_key)
             for host_or_name, container_spec in command_builder.volumes:
                 logger.info("Mounting %s -> %s", host_or_name, container_spec)
-            if config.get("network"):
-                logger.info("Network: %s", config["network"])
+            if config.network:
+                logger.info("Network: %s", config.network)
                 logger.info("Other containers on this network:")
-                _log_network_peers(config["network"])
+                _log_network_peers(config.network)
 
             agent_args = [*resolved.extra_args, *parsed.agent_args]
             # Built once, so the client's run hook runs once and the printed

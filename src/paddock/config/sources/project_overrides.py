@@ -20,13 +20,13 @@ class ProjectOverridesSource(ConfigSource):
 
         Returns:
             A :class:`LoadResult` whose ``instance`` conforms to
-            ``standard_config_schema(merged=False)`` and whose ``meta`` is the
+            ``standard_config_schema`` and whose ``meta`` is the
             project entry's validated ``[config]`` section. Returns an empty
             valid instance and empty meta when the file is missing or the
             project key is not present.
         """
         project = context.project_key
-        schema = standard_config_schema(base_dir=Path(project), merged=False)
+        schema = standard_config_schema(base_dir=Path(project))
         path = context.user_config_path
         if not path.exists():
             return LoadResult(f.FilterRunner(schema, {}), {})

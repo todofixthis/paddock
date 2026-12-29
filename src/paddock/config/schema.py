@@ -1,5 +1,4 @@
 import os
-import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -126,15 +125,14 @@ def _volumes_schema(
 
 
 def _standard_fields(
-    merged: bool,
     base_dir: Path,
     check_paths: bool = True,
     server_settings: bool = False,
 ) -> dict[str, FilterCompatible]:
-    """Top-level standard config fields. Mode-aware.
+    """Top-level standard config fields, for one source.
 
-    In merged mode required fields disallow ``None``; in per-source mode they
-    allow ``None`` so sources can be incomplete without false errors.
+    Every field allows ``None``, so a source can be incomplete without false
+    errors; the model in ``model.py`` checks the merged whole (ADR 031).
     ``base_dir`` and ``check_paths`` govern host paths, and
     ``server_settings`` whether ``agents`` entries may hold a ``server`` table
     (see ``standard_config_schema``).
@@ -143,14 +141,12 @@ def _standard_fields(
     # _volumes_schema do, so shape-only validation never touches disk
     # (ADR 014).
     return {
-        "agent": f.NotEmpty(allow_none=not merged) | Agent,
-        "agents": _agents_schema(server_settings or merged),
+        "agent": f.NotEmpty | Agent,
+        "agents": _agents_schema(server_settings),
         "build": _build_schema(base_dir, check_paths),
-        "image": f.NotEmpty(allow_none=not merged) | f.Unicode,
+        "image": f.NotEmpty | f.Unicode,
         "network": f.Unicode,
-        "volumes": (
-            f.Optional({} if merged else None) | _volumes_schema(base_dir, check_paths)
-        ),
+        "volumes": _volumes_schema(base_dir, check_paths),
     }
 
 
@@ -160,10 +156,13 @@ def standard_config_schema(
     base_dir: Path,
     check_paths: bool = True,
     extra_keys: dict[str, FilterCompatible] | None = None,
-    merged: bool = False,
     server_settings: bool = False,
 ) -> BaseFilter[dict[str, Any]]:
-    """Macro returning the standard-config filter chain.
+    """Macro returning the standard-config filter chain for one source.
+
+    Every required field allows ``None`` or a missing key, and every optional
+    field defaults to ``None``. The merged config is validated by the model
+    in ``model.py``, not by this macro (ADR 031).
 
     Args:
         base_dir: Directory relative host paths (``build.context``,
@@ -175,19 +174,14 @@ def standard_config_schema(
             apply to this run (ADR 014). Its output must not reach the merge.
         extra_keys: Optional mapping of additional top-level keys to allow
             (e.g. ``{"config": config_meta_schema}``).
-        merged: ``False`` (default) is the per-source pass: every required
-            field allows ``None``/missing, every optional field defaults to
-            ``None``. ``True`` is the final merged pass: required fields reject
-            ``None``/empty, optional fields use their conventional defaults.
         server_settings: ``True`` lets each ``agents`` entry hold a ``server``
             table, as only the user config's global section may (ADR 019).
-            The merged pass always allows it.
 
     Returns:
         A filter chain ``FilterMapper(...) | DropEmpty``. ``DropEmpty`` strips
         ``None``/empty-dict leaves so per-source results merge cleanly.
     """
-    fields = _standard_fields(merged, base_dir, check_paths, server_settings)
+    fields = _standard_fields(base_dir, check_paths, server_settings)
     if extra_keys:
         fields.update(extra_keys)
     return (
@@ -240,7 +234,6 @@ def project_entry_schema(
         base_dir=base_dir,
         check_paths=check_paths,
         extra_keys={"config": config_meta_schema},
-        merged=False,
     )
 
 
@@ -299,7 +292,7 @@ def user_config_schema(base_dir: Path) -> BaseFilter[dict[str, Any]]:
     """
     return f.TomlDecode | f.FilterMapper(
         {
-            **_standard_fields(merged=False, base_dir=base_dir, server_settings=True),
+            **_standard_fields(base_dir=base_dir, server_settings=True),
             "config": config_meta_schema,
             "projects": (
                 f.Optional(dict)
@@ -310,35 +303,3 @@ def user_config_schema(base_dir: Path) -> BaseFilter[dict[str, Any]]:
         allow_extra_keys=False,
         allow_missing_keys=True,
     )
-
-
-class ConfigSchema:
-    """Validates a merged paddock config dict (final-merge pass).
-
-    Thin wrapper around ``standard_config_schema(merged=True)`` for
-    backwards-compatible call sites. The loader uses the same schema directly.
-    """
-
-    def validate(self, config: dict[str, Any], *, base_dir: Path) -> dict[str, Any]:
-        """Validates the config dict and returns the cleaned result.
-
-        Args:
-            config: The raw config mapping to validate.
-            base_dir: The workdir relative host paths resolve against
-                (ADR 012). Required, as for ``standard_config_schema``.
-
-        Returns:
-            The cleaned and normalised config dict.
-        """
-        runner = f.FilterRunner(
-            standard_config_schema(base_dir=base_dir, merged=True), config
-        )
-        if not runner.is_valid():
-            for key, messages in runner.errors.items():
-                for msg in messages:
-                    print(
-                        f"Config error [{key}]: {msg['message']}",
-                        file=sys.stderr,
-                    )
-            sys.exit(1)
-        return runner.cleaned_data

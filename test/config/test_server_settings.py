@@ -5,6 +5,7 @@ import pytest
 
 from paddock.config.errors import ConfigError
 from paddock.config.filters import VolumeSpec
+from paddock.config.model import BuildConfig
 from paddock.config.server_settings import ServerSettings
 
 
@@ -92,20 +93,18 @@ def test_build_defaults_match_the_top_level_build(tmp_path: Path) -> None:
     dockerfile = tmp_path / "Dockerfile"
     dockerfile.write_text("FROM scratch\n")
     settings = _settings({"image": "i", "build": {"dockerfile": str(dockerfile)}})
-    assert settings.build == {
-        "args": {},
-        "context": None,
-        "dockerfile": dockerfile.resolve(),
-        "policy": "if-missing",
-    }
+    assert settings.build == BuildConfig(dockerfile=dockerfile.resolve())
+    assert settings.build == BuildConfig(
+        args={}, context=None, dockerfile=dockerfile.resolve(), policy="if-missing"
+    )
 
 
 def test_build_without_a_dockerfile_is_kept() -> None:
     """A policy alone pulls under that policy (ADR 013)."""
     settings = _settings({"image": "i", "build": {"policy": "daily"}})
     assert settings.build is not None
-    assert settings.build["dockerfile"] is None
-    assert settings.build["policy"] == "daily"
+    assert settings.build.dockerfile is None
+    assert settings.build.policy == "daily"
 
 
 def test_port_is_carried() -> None:
@@ -121,3 +120,9 @@ def test_every_problem_is_reported(tmp_path: Path) -> None:
         }
     )
     assert len(messages) == 2
+
+
+def test_from_config_reports_a_build_args_array() -> None:
+    """Build args as an array are a config error, not a crash at the build."""
+    [message] = _messages({"image": "s", "build": {"args": ["A=1"]}})
+    assert message.startswith("[agents.srv.server.build.args]")

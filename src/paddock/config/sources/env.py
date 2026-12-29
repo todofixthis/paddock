@@ -56,7 +56,7 @@ class EnvConfigSource(ConfigSource):
        relative paths against the workdir.
     3. Transform the validated PADDOCK_*-keyed dict into the standard config
        shape (``PADDOCK_BUILD_DOCKERFILE`` → ``build.dockerfile``).
-    4. Run the result through ``standard_config_schema(merged=False)`` so the
+    4. Run the result through ``standard_config_schema`` so the
        returned runner is shape-compatible with every other source.
     """
 
@@ -69,7 +69,7 @@ class EnvConfigSource(ConfigSource):
         """Load config from PADDOCK_* environment variables.
 
         Returns:
-            A :class:`LoadResult` over ``standard_config_schema(merged=False)``,
+            A :class:`LoadResult` over ``standard_config_schema``,
             with empty meta (env carries no ``[config]`` section). Returns an
             empty valid instance when no relevant env vars are present.
             Returns an invalid instance when env-shape validation fails.
@@ -106,7 +106,7 @@ class EnvConfigSource(ConfigSource):
 
         return LoadResult(
             f.FilterRunner(
-                standard_config_schema(base_dir=context.workdir, merged=False),
+                standard_config_schema(base_dir=context.workdir),
                 shaped,
             ),
             {},

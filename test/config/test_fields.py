@@ -1,4 +1,5 @@
 from paddock.config.fields import CONFIG_FIELDS, allowlist_directives
+from paddock.config.model import BuildConfig, Config
 
 
 def test_directives_include_top_level_keys() -> None:
@@ -26,3 +27,9 @@ def test_directives_match_declaration() -> None:
         for d in ([key] + [f"{key}.{s}" for s in subs])
     }
     assert set(allowlist_directives()) == expected
+
+
+def test_config_model_fields_match_config_fields() -> None:
+    """The merged config's model has exactly the keys CONFIG_FIELDS declares."""
+    assert set(Config.model_fields) == set(CONFIG_FIELDS)
+    assert set(BuildConfig.model_fields) == set(CONFIG_FIELDS["build"])

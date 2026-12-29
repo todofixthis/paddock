@@ -98,7 +98,7 @@ class ConfigSource(AutoRegister(source_registry), ABC):  # type: ignore[misc]
         """Read, validate, and return a :class:`LoadResult`.
 
         ``cleaned_data`` on ``result.instance`` must conform to the
-        ``standard_config_schema(merged=False)`` shape so the loader can merge
+        ``standard_config_schema`` shape so the loader can merge
         runners symmetrically.
 
         Returns:
