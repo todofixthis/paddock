@@ -7,7 +7,8 @@ from filters.macros import filter_macro
 from paddock.config.agent_choice import AgentChoice
 from paddock.config.context import ConfigContext
 from paddock.config.filters import AgentHalf, Filepath
-from paddock.config.schema import BUILD_POLICIES, standard_config_schema
+from paddock.config.model import BUILD_POLICIES
+from paddock.config.schema import standard_config_schema
 from paddock.config.sources.base import ConfigSource, LoadResult
 
 

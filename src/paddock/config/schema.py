@@ -17,9 +17,7 @@ from paddock.config.filters import (
     VolumeMap,
     VolumeSpec,
 )
-
-BUILD_POLICIES = ("always", "daily", "if-missing", "weekly")
-CONTAINER_HOME = "/root"
+from paddock.config.model import BUILD_POLICIES, CONTAINER_HOME
 
 
 class DropEmpty(BaseFilter[Any]):

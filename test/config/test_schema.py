@@ -11,8 +11,8 @@ from filters.pytest import skip_value_check
 from paddock.config.agent_choice import UNNAMED_SERVER
 from paddock.config.fields import CONFIG_FIELDS, allowlist_directives
 from paddock.config.filters import AbsoluteHostPath, VolumeSpec
+from paddock.config.model import BUILD_POLICIES
 from paddock.config.schema import (
-    BUILD_POLICIES,
     ConfigSchema,
     config_meta_schema,
     standard_config_schema,
