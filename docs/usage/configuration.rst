@@ -103,7 +103,7 @@ stops the run before Docker starts, naming the source and key:
    [user:build.dockerfile] Path 'images/Dockerfile' does not exist or cannot be resolved (checked /home/alice/code/widgets/images/Dockerfile).
 
 ``final`` in place of a source name means the merged config is incomplete, e.g.
-``[final:image] Non-empty value expected.`` when no source sets ``image``. A source
+``[final:image] Field required`` when no source sets ``image``. A source
 blocked by the :ref:`allowlist <usage-configuration-configallowlist>` can't stop a run:
 its errors become a warning. A partly allowed source is validated in full, so a bad
 value in a key the allowlist would drop still stops the run.
@@ -1080,7 +1080,7 @@ the :ref:`opencode agent <usage/agents/opencode:What the agent can reach>`.
 The Docker image to run. Required.
 
 -  **Type:** non-empty string, any reference ``docker run`` accepts
--  **Default:** none — the run stops with ``[final:image] Non-empty value expected.``
+-  **Default:** none — the run stops with ``[final:image] Field required``
 -  **TOML:** ``image = "paddock-claude:latest"``
 -  **Environment:** ``PADDOCK_IMAGE=paddock-claude:latest``
 -  **Command line:** ``--image=paddock-claude:latest``
@@ -1307,7 +1307,7 @@ page.
    ``[agent.server] Unknown server "…"; installed servers: …`` is the same for the
    server half of :ref:`agent <usage-configuration-agent>`.
 
-``[final:image] Non-empty value expected.``
+``[final:image] Field required``
    No source sets :ref:`image <usage-configuration-image>`. Set it in your user file or
    pass ``--image``. If you set it in your user file, check ``XDG_CONFIG_HOME``: when it
    is set, paddock reads only ``$XDG_CONFIG_HOME/paddock/``, and a file left in
