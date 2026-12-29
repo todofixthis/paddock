@@ -19,7 +19,7 @@ class CliConfigSource(ConfigSource):
         """Load config from ``context.parsed``.
 
         Returns:
-            A :class:`LoadResult` over ``standard_config_schema(merged=False)``,
+            A :class:`LoadResult` over ``standard_config_schema``,
             with empty meta (CLI carries no ``[config]`` section). Only
             non-``None`` values from ``parsed`` are included.
         """
@@ -49,5 +49,5 @@ class CliConfigSource(ConfigSource):
         if parsed.volumes:
             raw["volumes"] = dict(parsed.volumes)
 
-        schema = standard_config_schema(base_dir=context.workdir, merged=False)
+        schema = standard_config_schema(base_dir=context.workdir)
         return LoadResult(f.FilterRunner(schema, raw), {})

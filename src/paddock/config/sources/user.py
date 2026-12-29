@@ -23,16 +23,14 @@ class UserConfigSource(ConfigSource):
         """Load user config from ``context.user_config_path``.
 
         Returns:
-            A :class:`LoadResult` over ``standard_config_schema(merged=False)``.
+            A :class:`LoadResult` over ``standard_config_schema``.
             If the file does not exist, ``instance`` has ``cleaned_data == {}``
             and ``meta == {}``. If the TOML is invalid, ``instance`` is not
             valid and ``meta == {}``.
         """
         path = context.user_config_path
         # Only this source's global section may hold server settings (ADR 019).
-        schema = standard_config_schema(
-            base_dir=context.workdir, merged=False, server_settings=True
-        )
+        schema = standard_config_schema(base_dir=context.workdir, server_settings=True)
         if not path.exists():
             return LoadResult(f.FilterRunner(schema, {}), {})
 

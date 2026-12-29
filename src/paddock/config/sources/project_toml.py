@@ -34,12 +34,12 @@ class ProjectTomlSource(ConfigSource):
         """Load config from ``<workdir>/.paddock/config.toml``.
 
         Returns:
-            A :class:`LoadResult` over ``standard_config_schema(merged=False)``,
+            A :class:`LoadResult` over ``standard_config_schema``,
             with empty meta (project TOML carries no ``[config]`` section).
             Returns an empty valid instance when the file is absent.
         """
         # Relative paths belong to the project, not .paddock/ (ADR 012).
-        schema = standard_config_schema(base_dir=context.workdir, merged=False)
+        schema = standard_config_schema(base_dir=context.workdir)
         path = context.workdir / _CONFIG_NAME
         if not path.exists():
             return LoadResult(f.FilterRunner(schema, {}), {})

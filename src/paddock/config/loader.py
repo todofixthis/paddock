@@ -5,6 +5,7 @@ from typing import Any
 
 import filters as f
 from class_registry.base import BaseRegistry
+from filters_pydantic import PydanticModel
 
 from paddock.agents import BaseAgent, agent_registry
 from paddock.agents.servers import BaseServer, server_registry
@@ -13,7 +14,7 @@ from paddock.config.agent_choice import UNNAMED_SERVER
 from paddock.config.allowlist import Allowlist
 from paddock.config.context import ConfigContext
 from paddock.config.errors import ConfigError
-from paddock.config.schema import standard_config_schema
+from paddock.config.model import AgentHalves, Config
 from paddock.config.server_settings import ServerSettings
 from paddock.config.sources import source_registry
 from paddock.config.sources.base import LoadResult
@@ -26,9 +27,9 @@ class ResolvedConfig:
     """The result of a full config resolution.
 
     Attributes:
-        config: The validated merged config. Its ``agent`` is a table with
-            both halves resolved: ``client`` a name or ``False``, ``server``
-            a name or ``False``.
+        config: The validated merged config (ADR 031). Both halves of its
+            ``agent`` are resolved: ``client`` a name or ``False``,
+            ``server`` a name or ``False``.
         agent_key: The chosen client's registry key; ``"false"`` for the
             no-agent shell, whose client half is the boolean ``False``.
         server_key: The chosen server's registry key, or ``None`` for none.
@@ -40,7 +41,7 @@ class ResolvedConfig:
             (ADR 019); ``None`` with no server, or one that is not installed.
     """
 
-    config: dict[str, Any]
+    config: Config
     agent_key: str
     server_key: str | None
     extra_args: list[str]
@@ -106,16 +107,18 @@ class ConfigLoader:
         self._validate(results, allowlist)
         merged = self._merge(self._sanitise(results, allowlist))
 
-        # Every source has already made its paths absolute, so the base is moot.
-        final = f.FilterRunner(
-            standard_config_schema(base_dir=workdir, merged=True), merged
-        )
+        # Run through a FilterRunner, so the model's errors take the same
+        # path to the user as every source's (ADR 031).
+        final = f.FilterRunner(PydanticModel(Config), merged)
         if not final.is_valid():
             raise self._error_group([("final", final)])
 
-        config = dict(final.cleaned_data)
-        agent_key = self._agent_key(config["agent"]["client"])
-        server_key = self._resolve_server(config["agent"], agent_key)
+        validated: Config = final.cleaned_data
+        agent_key = self._agent_key(validated.agent.client)
+        agent, server_key = self._resolve_server(validated.agent, agent_key)
+        # model_copy does not validate: the server's name comes from the
+        # client's class or from the validated config.
+        config = validated.model_copy(update={"agent": agent})
         self._warn_unknown_agent_settings(config)
 
         return ResolvedConfig(
@@ -129,7 +132,7 @@ class ConfigLoader:
         )
 
     def _server_settings(
-        self, config: dict[str, Any], server_key: str | None
+        self, config: Config, server_key: str | None
     ) -> ServerSettings | None:
         """Check the chosen server's settings on disk (ADR 019).
 
@@ -150,8 +153,9 @@ class ConfigLoader:
         """
         if server_key is None or server_key not in self._servers:
             return None
+        settings = config.agents.get(server_key)
         return ServerSettings.from_config(
-            config.get("agents", {}).get(server_key, {}).get("server", {}),
+            settings.server if settings is not None else {},
             key=server_key,
             default_image=self._servers.get_class(server_key).DEFAULT_IMAGE,
         )
@@ -167,30 +171,33 @@ class ConfigLoader:
         """
         return "false" if configured is False else str(configured)
 
-    def _resolve_server(self, agent: dict[str, Any], agent_key: str) -> str | None:
-        """Resolve the server half of the merged ``agent``, in place.
+    def _resolve_server(
+        self, agent: AgentHalves, agent_key: str
+    ) -> tuple[AgentHalves, str | None]:
+        """Resolve the server half of the merged ``agent``.
 
         An unnamed server becomes the merged client's ``DEFAULT_SERVER``
         (ADR 018). A client that is not installed has no default; the entry
         point reports it.
 
         Args:
-            agent: The merged ``agent`` table; its ``server`` is replaced by
-                the resolved name, or ``False`` for none.
+            agent: The merged ``agent`` table.
             agent_key: The chosen client's registry key.
 
         Returns:
-            The server's registry key, or ``None`` for no server.
+            A copy of ``agent`` whose ``server`` is the resolved name, or
+            ``False`` for none; and the server's registry key, or ``None``
+            for no server.
         """
-        server = agent["server"]
+        server = agent.server
         if server == UNNAMED_SERVER:
             server = False
             if agent_key in self._agents:
                 server = self._agents.get_class(agent_key).DEFAULT_SERVER or False
-        agent["server"] = server
-        return server or None
+        resolved = agent.model_copy(update={"server": server})
+        return resolved, (str(server) if server else None)
 
-    def _extra_args(self, config: dict[str, Any], agent_key: str) -> list[str]:
+    def _extra_args(self, config: Config, agent_key: str) -> list[str]:
         """Return the configured ``extra_args`` for one agent (ADR 017).
 
         Args:
@@ -201,24 +208,25 @@ class ConfigLoader:
             The arguments to place after the agent's command and before the
             command line's own; empty when the agent has none configured.
         """
-        extra_args: list[str] = (
-            config.get("agents", {}).get(agent_key, {}).get("extra_args", [])
-        )
-        return extra_args
+        settings = config.agents.get(agent_key)
+        return list(settings.extra_args) if settings is not None else []
 
-    def _warn_unknown_agent_settings(self, config: dict[str, Any]) -> None:
+    def _warn_unknown_agent_settings(self, config: Config) -> None:
         """Warn about ``agents`` settings that name nothing installed.
 
         ``extra_args`` needs a client of that name and ``server`` a server of
         that name (ADR 018). A warning, not an error, so a config shared
         between machines still loads where a plugin is missing (ADR 017).
+        Every entry has both fields, so ``model_fields_set`` says which the
+        config gave.
 
         Args:
             config: The merged config.
         """
-        agents = config.get("agents", {})
+        agents = config.agents
         for name in sorted(agents):
-            if "extra_args" in agents[name] and name not in self._agents:
+            given = agents[name].model_fields_set
+            if "extra_args" in given and name not in self._agents:
                 logger.warning(
                     '[agents.%s] No agent named "%s" is installed, so its '
                     "settings are ignored; installed agents: %s",
@@ -226,7 +234,7 @@ class ConfigLoader:
                     name,
                     self._installed(self._agents),
                 )
-            if "server" in agents[name] and name not in self._servers:
+            if "server" in given and name not in self._servers:
                 logger.warning(
                     '[agents.%s.server] No server named "%s" is installed, so '
                     "its settings are ignored; installed servers: %s",
@@ -365,12 +373,12 @@ class ConfigLoader:
             sanitised: The allowlisted config data keyed by source key.
 
         Returns:
-            The merged config dict with defaults applied.
+            The merged config dict; the model applies the defaults.
         """
         merged: dict[str, Any] = {}
         for source_config in sanitised.values():
             merged = self._deep_merge(merged, source_config)
-        return self._apply_defaults(merged)
+        return merged
 
     def _extract_meta(self, results: dict[str, LoadResult]) -> tuple[Allowlist, bool]:
         """Build the Allowlist + project_dir_readonly from source-provided meta.
@@ -450,24 +458,3 @@ class ConfigLoader:
             else:
                 result[key] = value
         return result
-
-    def _apply_defaults(self, config: dict[str, Any]) -> dict[str, Any]:
-        """Apply default values for omitted config keys.
-
-        Mutates and returns ``config``.
-
-        Args:
-            config: The plain config dict to fill.
-
-        Returns:
-            The same dict with defaults applied.
-        """
-        agent = config.setdefault("agent", {})
-        agent.setdefault("client", "claude")
-        agent.setdefault("server", UNNAMED_SERVER)
-        config.setdefault("volumes", {})
-        if isinstance(config.get("build"), dict):
-            config["build"].setdefault("args", {})
-            config["build"].setdefault("context", None)
-            config["build"].setdefault("policy", "if-missing")
-        return config

@@ -4,9 +4,11 @@ from typing import Any
 
 import filters as f
 from filters.base import BaseFilter
+from filters_pydantic import PydanticModel
 
 from paddock.config.errors import ConfigError
 from paddock.config.filters import Filepath, VolumeSpec
+from paddock.config.model import BuildConfig
 
 
 @dataclass(frozen=True)
@@ -20,7 +22,7 @@ class ServerSettings:
     image: str
     """The image to run."""
 
-    build: dict[str, Any] | None
+    build: BuildConfig | None
     """The ``build`` table with its defaults applied, or ``None`` when unset."""
 
     port: int | None
@@ -80,31 +82,39 @@ class ServerSettings:
     @classmethod
     def _build(
         cls, build: dict[str, Any] | None, label: str, errors: list[ConfigError]
-    ) -> dict[str, Any] | None:
-        """Apply top-level ``build``'s defaults and resolve its paths.
+    ) -> BuildConfig | None:
+        """Resolve a ``build`` table's paths and apply top-level ``build``'s
+        defaults.
 
         Args:
             build: The configured ``build`` table, or ``None``.
             label: The table's config path, for error messages.
-            errors: Collects one error per path that fails.
+            errors: Collects one error per path or value that fails.
 
         Returns:
-            The table with every key present, or ``None`` when unset.
+            The table as the model the image source reads, or ``None`` when
+            unset or invalid.
         """
         if build is None:
             return None
-        paths: dict[str, Path | None] = {"context": None, "dockerfile": None}
+        table: dict[str, Any] = {
+            name: build[name] for name in ("args", "policy") if name in build
+        }
         for name, is_dir in (("context", True), ("dockerfile", False)):
             if build.get(name) is not None:
-                paths[name] = cls._host_path(
+                table[name] = cls._host_path(
                     build[name], Filepath(is_dir=is_dir), f"{label}.{name}", errors
                 )
-        return {
-            "args": build.get("args", {}),
-            "context": paths["context"],
-            "dockerfile": paths["dockerfile"],
-            "policy": build.get("policy", "if-missing"),
-        }
+        # Through a FilterRunner, never BuildConfig(...): the entry point
+        # catches ConfigError, not pydantic's ValidationError.
+        runner = f.FilterRunner(PydanticModel(BuildConfig), table)
+        if runner.is_valid():
+            validated: BuildConfig = runner.cleaned_data
+            return validated
+        for key, messages in runner.errors.items():
+            for message in messages:
+                errors.append(ConfigError(f"[{label}.{key}] {message['message']}"))
+        return None
 
     @staticmethod
     def _host_path(

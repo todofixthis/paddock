@@ -1,6 +1,6 @@
 from collections.abc import Mapping
-from typing import Any
 
+from paddock.config.model import BuildConfig
 from paddock.docker.build import ImageBuilder
 from paddock.docker.pull import ImagePuller, PullLog
 from paddock.docker.source import BuildPolicy, ImageSource
@@ -11,7 +11,7 @@ class ImageSourceFactory:
 
     @staticmethod
     def from_config(
-        build_config: dict[str, Any],
+        build_config: BuildConfig,
         *,
         agent_build_args: dict[str, str],
         environ: Mapping[str, str],
@@ -23,7 +23,8 @@ class ImageSourceFactory:
         (ADR 013).
 
         Args:
-            build_config: The merged config's ``build`` table.
+            build_config: A ``build`` table: the merged config's, or a
+                server's.
             agent_build_args: The agent's build args, which ``build.args``
                 overrides.
             environ: Environment variable mapping, for the pull log's path.
@@ -31,15 +32,15 @@ class ImageSourceFactory:
         Returns:
             An ``ImageBuilder`` or an ``ImagePuller``.
         """
-        policy = BuildPolicy(build_config.get("policy", "if-missing"))
-        dockerfile = build_config.get("dockerfile")
-        if not dockerfile:
+        policy = BuildPolicy(build_config.policy)
+        dockerfile = build_config.dockerfile
+        if dockerfile is None:
             return ImagePuller(
                 policy=policy, log=PullLog(PullLog.default_path(environ))
             )
         return ImageBuilder(
             policy=policy,
             dockerfile=dockerfile,
-            context=build_config.get("context") or dockerfile.parent,
-            build_args={**agent_build_args, **build_config.get("args", {})},
+            context=build_config.context or dockerfile.parent,
+            build_args={**agent_build_args, **build_config.args},
         )

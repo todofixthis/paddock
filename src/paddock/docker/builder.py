@@ -3,12 +3,12 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from functools import cached_property
 from pathlib import Path
-from typing import Any
 
 from paddock.agents import BaseAgent
 from paddock.agents.servers import ServerConnection
 from paddock.config.errors import PaddockEnvironmentError
 from paddock.config.filters import VolumeSpec
+from paddock.config.model import Config
 from paddock.docker.environment import ContainerEnvironment
 
 # Network modes Docker cannot combine with a second network.
@@ -25,7 +25,7 @@ class DockerCommandBuilder:
     def __init__(
         self,
         *,
-        config: dict[str, Any],
+        config: Config,
         agent: BaseAgent,
         workdir: Path,
         project_dir_volume: tuple[str, VolumeSpec] | None = None,
@@ -35,7 +35,7 @@ class DockerCommandBuilder:
         """Initialises the builder with config, agent, workdir, and optional project dir.
 
         Args:
-            config: The resolved configuration dict.
+            config: The merged config.
             agent: The agent instance providing volumes and commands.
             workdir: The project working directory to mount.
             project_dir_volume: Optional ``(host_path, VolumeSpec)`` pair for
@@ -70,7 +70,7 @@ class DockerCommandBuilder:
         for network in self._networks():
             argv += ["--network", network]
         argv += self.environment.flags()
-        argv.append(self._config["image"])
+        argv.append(self._config.image)
         if command:
             argv += command
         else:
@@ -124,8 +124,8 @@ class DockerCommandBuilder:
     def _networks(self) -> list[str]:
         """The networks the container joins: configured, then the server's."""
         networks = []
-        if self._config.get("network"):
-            networks.append(self._config["network"])
+        if self._config.network:
+            networks.append(self._config.network)
         if self._connection is not None and self._connection.network not in networks:
             networks.append(self._connection.network)
         return networks
@@ -155,8 +155,8 @@ class DockerCommandBuilder:
         if self._project_dir_volume is not None:
             volumes.append(self._project_dir_volume)
         volumes += self._agent.get_volumes().items()
-        volumes += self._config.get("volumes", {}).items()
-        volumes += self._agent.get_scratch_volumes(self._config["image"]).items()
+        volumes += self._config.volumes.items()
+        volumes += self._agent.get_scratch_volumes(self._config.image).items()
         volumes += self._run_volumes.items()
         return volumes
 

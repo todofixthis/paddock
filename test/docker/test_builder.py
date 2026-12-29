@@ -9,6 +9,7 @@ from paddock.agents import BaseAgent
 from paddock.agents.servers import Secret, ServerConnection
 from paddock.config.errors import PaddockEnvironmentError
 from paddock.config.filters import VolumeSpec
+from paddock.config.model import Config
 from paddock.docker.builder import DockerCommandBuilder, sanitise_volume_name
 
 
@@ -52,7 +53,6 @@ def test_minimal_command(mocker: MockerFixture, tmp_path: Path) -> None:
     """
     config: dict[str, object] = {
         "image": "ubuntu:22.04",
-        "agent": "claude",
         "volumes": {},
         "network": None,
     }
@@ -61,9 +61,9 @@ def test_minimal_command(mocker: MockerFixture, tmp_path: Path) -> None:
         "paddock.docker.builder.DockerCommandBuilder._container_name_available",
         return_value=True,
     )
-    argv = DockerCommandBuilder(config=config, agent=agent, workdir=tmp_path).build(
-        command=[]
-    )
+    argv = DockerCommandBuilder(
+        config=Config.model_validate(config), agent=agent, workdir=tmp_path
+    ).build(command=[])
     assert argv[0] == "docker"
     assert "run" in argv
     assert "--rm" in argv
@@ -81,7 +81,6 @@ def test_container_name_from_workdir(mocker: MockerFixture, tmp_path: Path) -> N
     workdir.mkdir()
     config: dict[str, object] = {
         "image": "ubuntu:22.04",
-        "agent": "claude",
         "volumes": {},
         "network": None,
     }
@@ -90,9 +89,9 @@ def test_container_name_from_workdir(mocker: MockerFixture, tmp_path: Path) -> N
         "paddock.docker.builder.DockerCommandBuilder._container_name_available",
         return_value=True,
     )
-    argv = DockerCommandBuilder(config=config, agent=agent, workdir=workdir).build(
-        command=[]
-    )
+    argv = DockerCommandBuilder(
+        config=Config.model_validate(config), agent=agent, workdir=workdir
+    ).build(command=[])
     assert "--name" in argv
     name_idx = argv.index("--name")
     assert argv[name_idx + 1] == "paddock-my-project-claude"
@@ -104,7 +103,6 @@ def test_container_name_suffix_on_conflict(
     """If the container name is taken, a numeric suffix is appended."""
     config: dict[str, object] = {
         "image": "ubuntu:22.04",
-        "agent": "claude",
         "volumes": {},
         "network": None,
     }
@@ -113,9 +111,9 @@ def test_container_name_suffix_on_conflict(
         "paddock.docker.builder.DockerCommandBuilder._container_name_available",
         side_effect=[False, True],
     )
-    argv = DockerCommandBuilder(config=config, agent=agent, workdir=tmp_path).build(
-        command=[]
-    )
+    argv = DockerCommandBuilder(
+        config=Config.model_validate(config), agent=agent, workdir=tmp_path
+    ).build(command=[])
     name_idx = argv.index("--name")
     assert argv[name_idx + 1].endswith("-1")
 
@@ -124,7 +122,6 @@ def test_uses_agent_command(mocker: MockerFixture, tmp_path: Path) -> None:
     """When no command override is given, the agent's default command is appended."""
     config: dict[str, object] = {
         "image": "ubuntu:22.04",
-        "agent": "claude",
         "volumes": {},
         "network": None,
     }
@@ -133,9 +130,9 @@ def test_uses_agent_command(mocker: MockerFixture, tmp_path: Path) -> None:
         "paddock.docker.builder.DockerCommandBuilder._container_name_available",
         return_value=True,
     )
-    argv = DockerCommandBuilder(config=config, agent=agent, workdir=tmp_path).build(
-        command=[]
-    )
+    argv = DockerCommandBuilder(
+        config=Config.model_validate(config), agent=agent, workdir=tmp_path
+    ).build(command=[])
     assert argv[-1] == "claude"
 
 
@@ -143,7 +140,6 @@ def test_command_override(mocker: MockerFixture, tmp_path: Path) -> None:
     """An explicit command overrides the agent default."""
     config: dict[str, object] = {
         "image": "ubuntu:22.04",
-        "agent": "claude",
         "volumes": {},
         "network": None,
     }
@@ -152,9 +148,9 @@ def test_command_override(mocker: MockerFixture, tmp_path: Path) -> None:
         "paddock.docker.builder.DockerCommandBuilder._container_name_available",
         return_value=True,
     )
-    argv = DockerCommandBuilder(config=config, agent=agent, workdir=tmp_path).build(
-        command=["opencode", "--flag"]
-    )
+    argv = DockerCommandBuilder(
+        config=Config.model_validate(config), agent=agent, workdir=tmp_path
+    ).build(command=["opencode", "--flag"])
     assert argv[-2:] == ["opencode", "--flag"]
 
 
@@ -162,7 +158,6 @@ def test_agent_args_extend_agent_command(mocker: MockerFixture, tmp_path: Path) 
     """Agent args are appended to the agent's default command."""
     config: dict[str, object] = {
         "image": "ubuntu:22.04",
-        "agent": "claude",
         "volumes": {},
         "network": None,
     }
@@ -171,9 +166,9 @@ def test_agent_args_extend_agent_command(mocker: MockerFixture, tmp_path: Path) 
         "paddock.docker.builder.DockerCommandBuilder._container_name_available",
         return_value=True,
     )
-    argv = DockerCommandBuilder(config=config, agent=agent, workdir=tmp_path).build(
-        command=[], agent_args=["fix this bug"]
-    )
+    argv = DockerCommandBuilder(
+        config=Config.model_validate(config), agent=agent, workdir=tmp_path
+    ).build(command=[], agent_args=["fix this bug"])
     assert argv[-3:] == ["ubuntu:22.04", "claude", "fix this bug"]
 
 
@@ -181,7 +176,6 @@ def test_config_volumes(mocker: MockerFixture, tmp_path: Path) -> None:
     """Config volumes are passed as -v flags."""
     config: dict[str, object] = {
         "image": "ubuntu:22.04",
-        "agent": "claude",
         "volumes": {"/host/data": VolumeSpec("/data", "ro")},
         "network": None,
     }
@@ -190,9 +184,9 @@ def test_config_volumes(mocker: MockerFixture, tmp_path: Path) -> None:
         "paddock.docker.builder.DockerCommandBuilder._container_name_available",
         return_value=True,
     )
-    argv = DockerCommandBuilder(config=config, agent=agent, workdir=tmp_path).build(
-        command=[]
-    )
+    argv = DockerCommandBuilder(
+        config=Config.model_validate(config), agent=agent, workdir=tmp_path
+    ).build(command=[])
     vol_args = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
     assert any("/host/data:/data:ro" in v for v in vol_args)
 
@@ -201,7 +195,6 @@ def test_network(mocker: MockerFixture, tmp_path: Path) -> None:
     """A configured network is passed via --network."""
     config: dict[str, object] = {
         "image": "ubuntu:22.04",
-        "agent": "claude",
         "volumes": {},
         "network": "mynet",
     }
@@ -210,9 +203,9 @@ def test_network(mocker: MockerFixture, tmp_path: Path) -> None:
         "paddock.docker.builder.DockerCommandBuilder._container_name_available",
         return_value=True,
     )
-    argv = DockerCommandBuilder(config=config, agent=agent, workdir=tmp_path).build(
-        command=[]
-    )
+    argv = DockerCommandBuilder(
+        config=Config.model_validate(config), agent=agent, workdir=tmp_path
+    ).build(command=[])
     assert "--network" in argv
     assert "mynet" in argv
 
@@ -221,7 +214,6 @@ def test_scratch_volume(mocker: MockerFixture, tmp_path: Path) -> None:
     """Agent scratch volumes (named Docker volumes) are passed via -v."""
     config: dict[str, object] = {
         "image": "ubuntu:22.04",
-        "agent": "claude",
         "volumes": {},
         "network": None,
     }
@@ -232,9 +224,9 @@ def test_scratch_volume(mocker: MockerFixture, tmp_path: Path) -> None:
         "paddock.docker.builder.DockerCommandBuilder._container_name_available",
         return_value=True,
     )
-    argv = DockerCommandBuilder(config=config, agent=agent, workdir=tmp_path).build(
-        command=[]
-    )
+    argv = DockerCommandBuilder(
+        config=Config.model_validate(config), agent=agent, workdir=tmp_path
+    ).build(command=[])
     vol_args = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
     assert any("paddock_ubuntu_22_04_claude:/scratch:rw" in v for v in vol_args)
 
@@ -244,7 +236,6 @@ def test_project_dir_volume_added_after_workdir(
 ) -> None:
     config: dict[str, object] = {
         "image": "ubuntu:22.04",
-        "agent": "claude",
         "volumes": {},
         "network": None,
     }
@@ -255,7 +246,7 @@ def test_project_dir_volume_added_after_workdir(
     pd = tmp_path / ".paddock"
     pd.mkdir()
     argv = DockerCommandBuilder(
-        config=config,
+        config=Config.model_validate(config),
         agent=make_agent(),
         workdir=tmp_path,
         project_dir_volume=(str(pd), VolumeSpec(str(pd), "ro")),
@@ -269,7 +260,6 @@ def test_project_dir_volume_added_after_workdir(
 def test_no_project_dir_volume_when_none(mocker: MockerFixture, tmp_path: Path) -> None:
     config: dict[str, object] = {
         "image": "ubuntu:22.04",
-        "agent": "claude",
         "volumes": {},
         "network": None,
     }
@@ -278,7 +268,7 @@ def test_no_project_dir_volume_when_none(mocker: MockerFixture, tmp_path: Path) 
         return_value=True,
     )
     argv = DockerCommandBuilder(
-        config=config,
+        config=Config.model_validate(config),
         agent=make_agent(),
         workdir=tmp_path,
         project_dir_volume=None,
@@ -297,7 +287,6 @@ def test_volumes_snapshot_shared_with_build(
     """
     config: dict[str, object] = {
         "image": "ubuntu:22.04",
-        "agent": "claude",
         "volumes": {},
         "network": None,
     }
@@ -310,7 +299,9 @@ def test_volumes_snapshot_shared_with_build(
         "paddock.docker.builder.DockerCommandBuilder._container_name_available",
         return_value=True,
     )
-    builder = DockerCommandBuilder(config=config, agent=agent, workdir=tmp_path)
+    builder = DockerCommandBuilder(
+        config=Config.model_validate(config), agent=agent, workdir=tmp_path
+    )
     logged = builder.volumes
     argv = builder.build(command=[])
     vol_args = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
@@ -340,7 +331,7 @@ def _paired_builder(
         return_value=True,
     )
     return DockerCommandBuilder(
-        config={"image": "img", "volumes": {}, "network": network},
+        config=Config(image="img", network=network),
         agent=agent or make_agent(),
         workdir=tmp_path,
         connection=connection,
@@ -454,7 +445,7 @@ def test_run_volumes_are_mounted_last(mocker: MockerFixture, tmp_path: Path) -> 
         return_value=True,
     )
     builder = DockerCommandBuilder(
-        config={"image": "img", "volumes": {"/cfg": VolumeSpec("/cfg", "ro")}},
+        config=Config(image="img", volumes={"/cfg": VolumeSpec("/cfg", "ro")}),
         agent=make_agent(scratch_volumes={"scratch": VolumeSpec("/scratch", "rw")}),
         workdir=tmp_path,
         run_volumes={"/h": VolumeSpec("/c", "rw")},

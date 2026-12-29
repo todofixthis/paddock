@@ -12,10 +12,10 @@ from filters.pytest import skip_value_check
 from paddock.agents import BaseAgent
 from paddock.agents.servers import BaseServer, ServerConnection
 from paddock.cli import ParsedArgs
-from paddock.config.agent_choice import UNNAMED_SERVER
 from paddock.config.errors import ConfigError
 from paddock.config.filters import VolumeSpec
 from paddock.config.loader import ConfigLoader, ResolvedConfig
+from paddock.config.model import AgentHalves, AgentSettings, BuildConfig, Config
 from paddock.config.sources.env import _env_schema
 
 
@@ -40,6 +40,13 @@ def _empty_parsed() -> ParsedArgs:
     )
 
 
+def _build(resolved: ResolvedConfig) -> BuildConfig:
+    """Return the merged config's build table, which the test expects to be set."""
+    build = resolved.config.build
+    assert build is not None
+    return build
+
+
 def _setup_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contents: str) -> Path:
     home = tmp_path
     cfg = home / ".config" / "paddock" / "config.toml"
@@ -49,12 +56,14 @@ def _setup_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contents: str) 
     return cfg
 
 
-def test_apply_defaults(tmp_path: Path) -> None:
-    """Default values are set when not supplied by any config source."""
-    loader = ConfigLoader()
-    result = loader._apply_defaults({})
-    assert result["agent"] == {"client": "claude", "server": UNNAMED_SERVER}
-    assert result["volumes"] == {}
+def test_resolve_applies_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Values no source supplies take the model's defaults."""
+    _setup_home(tmp_path, monkeypatch, 'image = "i"\n')
+    r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
+    assert r.config.agent.client == "claude"
+    assert r.config.volumes == {}
 
 
 def test_resolve_reads_user_config_from_xdg_config_home(tmp_path: Path) -> None:
@@ -66,7 +75,7 @@ def test_resolve_reads_user_config_from_xdg_config_home(tmp_path: Path) -> None:
     r = ConfigLoader().resolve(
         _empty_parsed(), workdir=tmp_path, environ={"XDG_CONFIG_HOME": str(xdg)}
     )
-    assert r.config["image"] == "ubuntu:24.04"
+    assert r.config.image == "ubuntu:24.04"
 
 
 def test_resolve_ignores_legacy_user_config_when_xdg_config_home_set(
@@ -89,7 +98,7 @@ def test_resolve_returns_config_dict(
     _setup_home(tmp_path, monkeypatch, 'image = "ubuntu:22.04"\nagent = "claude"\n')
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
     assert isinstance(r, ResolvedConfig)
-    assert r.config["image"] == "ubuntu:22.04"
+    assert r.config.image == "ubuntu:22.04"
 
 
 # ---------------------------------------------------------------------------
@@ -190,7 +199,7 @@ def test_loader_resolve_env_dockerfile_tilde_expanded(
         _empty_parsed(), workdir=tmp_path, environ=dict(os.environ)
     )
     assert isinstance(result, ResolvedConfig)
-    assert result.config["build"]["dockerfile"] == dockerfile.resolve()
+    assert _build(result).dockerfile == dockerfile.resolve()
 
 
 def test_resolve_raises_on_invalid_env(
@@ -227,7 +236,7 @@ def test_resolve_returns_resolved_config(
     _setup_home(tmp_path, monkeypatch, 'image = "u:1.0"\nagent = "claude"\n')
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
     assert isinstance(r, ResolvedConfig)
-    assert r.config["image"] == "u:1.0"
+    assert r.config.image == "u:1.0"
 
 
 def test_project_toml_opt_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -240,7 +249,7 @@ def test_project_toml_opt_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     pd.mkdir()
     (pd / "config.toml").write_text('image = "p:2.0"\n')
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["image"] == "p:2.0"
+    assert r.config.image == "p:2.0"
     assert r.project_toml_enabled is True
 
 
@@ -253,7 +262,7 @@ def test_project_toml_blocked_by_default(
     (pd / "config.toml").write_text('image = "blocked"\n')
     with caplog.at_level(logging.WARNING, logger="paddock"):
         r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["image"] == "u:1"
+    assert r.config.image == "u:1"
     assert r.project_toml_enabled is False
     warnings = [rec.message for rec in caplog.records]
     assert (
@@ -278,7 +287,7 @@ def test_env_blocked_by_allowlist_warns(
             workdir=tmp_path,
             environ={"PADDOCK_IMAGE": "ignored"},
         )
-    assert r.config["image"] == "u"
+    assert r.config.image == "u"
     warnings = [rec.message for rec in caplog.records]
     assert (
         "env: dropped non-allowlisted keys image — add them to "
@@ -302,7 +311,7 @@ def test_invalid_env_blocked_source_downgraded_to_warning(
             workdir=tmp_path,
             environ={"PADDOCK_BUILD_POLICY": "bogus"},
         )
-    assert r.config["image"] == "u"
+    assert r.config.image == "u"
 
 
 def test_project_overrides_beat_user_global(
@@ -315,7 +324,7 @@ def test_project_overrides_beat_user_global(
         f'[projects."{tmp_path.resolve()}"]\nimage = "override"\n',
     )
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["image"] == "override"
+    assert r.config.image == "override"
 
 
 def test_user_beats_project_toml(
@@ -330,7 +339,7 @@ def test_user_beats_project_toml(
     pd.mkdir()
     (pd / "config.toml").write_text('image = "project"\n')
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["image"] == "user"
+    assert r.config.image == "user"
 
 
 def test_per_project_allowlist_shadows_global(
@@ -350,7 +359,7 @@ def test_per_project_allowlist_shadows_global(
     pd.mkdir()
     (pd / "config.toml").write_text('image = "p"\n')
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["image"] == "p"
+    assert r.config.image == "p"
 
 
 def test_cli_beats_env_beats_user(
@@ -363,12 +372,12 @@ def test_cli_beats_env_beats_user(
     r = ConfigLoader().resolve(
         parsed, workdir=tmp_path, environ={"PADDOCK_IMAGE": "env"}
     )
-    assert r.config["image"] == "cli"
+    assert r.config.image == "cli"
 
     r2 = ConfigLoader().resolve(
         _empty_parsed(), workdir=tmp_path, environ={"PADDOCK_IMAGE": "env"}
     )
-    assert r2.config["image"] == "env"
+    assert r2.config.image == "env"
 
 
 def test_env_allowlist_restricts_keys(
@@ -385,8 +394,8 @@ def test_env_allowlist_restricts_keys(
             workdir=tmp_path,
             environ={"PADDOCK_IMAGE": "env-img", "PADDOCK_NETWORK": "mynet"},
         )
-    assert r.config["image"] == "u"
-    assert r.config["network"] == "mynet"
+    assert r.config.image == "u"
+    assert r.config.network == "mynet"
     warnings = [rec.message for rec in caplog.records]
     assert (
         "env: dropped non-allowlisted keys image — add them to "
@@ -409,8 +418,8 @@ def test_cli_allowlist_restricts_keys(
     parsed.network = "cli-net"
     with caplog.at_level(logging.WARNING, logger="paddock"):
         r = ConfigLoader().resolve(parsed, workdir=tmp_path, environ={})
-    assert r.config["image"] == "cli-img"
-    assert r.config.get("network") is None
+    assert r.config.image == "cli-img"
+    assert r.config.network is None
     warnings = [rec.message for rec in caplog.records]
     assert (
         "cli: dropped non-allowlisted keys network — add them to "
@@ -432,7 +441,7 @@ def test_cli_blocked_by_allowlist(
     parsed.image = "cli-img"
     with caplog.at_level(logging.WARNING, logger="paddock"):
         r = ConfigLoader().resolve(parsed, workdir=tmp_path, environ={})
-    assert r.config["image"] == "u"
+    assert r.config.image == "u"
     warnings = [rec.message for rec in caplog.records]
     assert (
         "cli: dropped non-allowlisted keys image — add them to "
@@ -455,8 +464,8 @@ def test_project_toml_allowlist_restricts_keys(
     (pd / "config.toml").write_text('image = "p:2"\nnetwork = "p-net"\n')
     with caplog.at_level(logging.WARNING, logger="paddock"):
         r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["image"] == "p:2"
-    assert r.config.get("network") is None
+    assert r.config.image == "p:2"
+    assert r.config.network is None
     warnings = [rec.message for rec in caplog.records]
     assert (
         "project_toml: dropped non-allowlisted keys network — add them to "
@@ -475,7 +484,7 @@ def test_project_toml_invalid_but_blocked_downgraded_to_warning(
     (pd / "config.toml").write_text("not = valid = toml")
     with caplog.at_level(logging.WARNING, logger="paddock"):
         r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["image"] == "u"
+    assert r.config.image == "u"
 
 
 def test_invalid_source_raises_exception_group(
@@ -548,8 +557,8 @@ def test_dropped_nested_key_warns_with_its_dotted_path(
     )
     with caplog.at_level(logging.WARNING, logger="paddock"):
         r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["image"] == "p:2"
-    assert r.config.get("build") is None
+    assert r.config.image == "p:2"
+    assert r.config.build is None
     warnings = [rec.message for rec in caplog.records]
     assert (
         "project_toml: dropped non-allowlisted keys build.dockerfile — add them "
@@ -616,9 +625,9 @@ def test_project_toml_relative_paths_resolve_against_workdir(
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
     r = ConfigLoader().resolve(_empty_parsed(), workdir=workdir.resolve(), environ={})
-    assert r.config["build"]["dockerfile"] == (workdir / "images/Dockerfile").resolve()
-    assert r.config["build"]["context"] == (workdir / "images").resolve()
-    assert set(r.config["volumes"]) == {
+    assert _build(r).dockerfile == (workdir / "images/Dockerfile").resolve()
+    assert _build(r).context == (workdir / "images").resolve()
+    assert set(r.config.volumes) == {
         str((workdir / "data").resolve()),
         str(sibling.resolve()),
     }
@@ -644,9 +653,7 @@ def test_user_relative_paths_resolve_against_workdir(
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
     r = ConfigLoader().resolve(_empty_parsed(), workdir=workdir, environ={})
-    assert (
-        r.config["build"]["dockerfile"] == (workdir / "images" / "Dockerfile").resolve()
-    )
+    assert _build(r).dockerfile == (workdir / "images" / "Dockerfile").resolve()
 
 
 def test_project_overrides_relative_paths_resolve_against_workdir(
@@ -662,7 +669,7 @@ def test_project_overrides_relative_paths_resolve_against_workdir(
     )
     monkeypatch.chdir(tmp_path)
     r = ConfigLoader().resolve(_empty_parsed(), workdir=workdir, environ={})
-    assert set(r.config["volumes"]) == {str(workdir / "data")}
+    assert set(r.config.volumes) == {str(workdir / "data")}
 
 
 def test_other_project_entry_paths_are_not_checked(
@@ -682,7 +689,7 @@ def test_other_project_entry_paths_are_not_checked(
     )
     monkeypatch.chdir(tmp_path)
     r = ConfigLoader().resolve(_empty_parsed(), workdir=workdir, environ={})
-    assert "volumes" not in r.config
+    assert r.config.volumes == {}
 
 
 def test_other_project_entry_shape_errors_stop_the_run(
@@ -779,8 +786,8 @@ def test_cli_and_env_relative_paths_resolve_against_workdir(
         workdir=workdir,
         environ={"PADDOCK_BUILD_DOCKERFILE": "Dockerfile"},
     )
-    assert r.config["build"]["dockerfile"] == (workdir / "Dockerfile").resolve()
-    assert set(r.config["volumes"]) == {str((workdir / "data").resolve())}
+    assert _build(r).dockerfile == (workdir / "Dockerfile").resolve()
+    assert set(r.config.volumes) == {str((workdir / "data").resolve())}
 
 
 def _agents_config(tmp_path: Path, project: str) -> str:
@@ -807,7 +814,7 @@ def test_project_override_replaces_extra_args(
         _agents_config(tmp_path, 'agents.claude.extra_args = ["--c"]\n'),
     )
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["agents"]["claude"]["extra_args"] == ["--c"]
+    assert r.config.agents["claude"].extra_args == ["--c"]
 
 
 def test_project_override_clears_extra_args(
@@ -820,7 +827,7 @@ def test_project_override_clears_extra_args(
         _agents_config(tmp_path, "agents.claude.extra_args = []\n"),
     )
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["agents"]["claude"]["extra_args"] == []
+    assert r.config.agents["claude"].extra_args == []
 
 
 def test_agents_settings_merge_per_agent(
@@ -833,9 +840,9 @@ def test_agents_settings_merge_per_agent(
         _agents_config(tmp_path, 'agents.false.extra_args = ["-l"]\n'),
     )
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["agents"] == {
-        "claude": {"extra_args": ["--a", "--b"]},
-        "false": {"extra_args": ["-l"]},
+    assert r.config.agents == {
+        "claude": AgentSettings(extra_args=["--a", "--b"]),
+        "false": AgentSettings(extra_args=["-l"]),
     }
 
 
@@ -850,7 +857,7 @@ def test_another_projects_agents_entry_does_not_apply(
         '[projects."/elsewhere".agents.claude]\nextra_args = ["--x"]\n',
     )
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert "agents" not in r.config
+    assert r.config.agents == {}
 
 
 def test_env_cannot_set_agents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -890,7 +897,7 @@ def test_project_toml_agents_dropped_unless_allowlisted(
     _project_file_with_agents(tmp_path)
     with caplog.at_level(logging.WARNING, logger="paddock"):
         r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert "agents" not in r.config
+    assert r.config.agents == {}
     assert [rec.message for rec in caplog.records] == [
         (
             "project_toml: dropped non-allowlisted keys agents — add them to "
@@ -911,7 +918,7 @@ def test_project_toml_agents_kept_when_allowlisted(
     )
     _project_file_with_agents(tmp_path)
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["agents"]["claude"]["extra_args"] == ["--x"]
+    assert r.config.agents["claude"].extra_args == ["--x"]
 
 
 def test_user_extra_args_beat_the_project_file(
@@ -927,7 +934,7 @@ def test_user_extra_args_beat_the_project_file(
     )
     _project_file_with_agents(tmp_path)
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["agents"]["claude"]["extra_args"] == []
+    assert r.config.agents["claude"].extra_args == []
 
 
 def test_resolve_reports_the_chosen_agents_extra_args(
@@ -1129,7 +1136,7 @@ def test_string_takes_the_clients_default_server(
     r = _resolve_agent_config(tmp_path, monkeypatch, 'agent = "paired"\n')
     assert r.agent_key == "paired"
     assert r.server_key == "srv"
-    assert r.config["agent"] == {"client": "paired", "server": "srv"}
+    assert r.config.agent == AgentHalves(client="paired", server="srv")
 
 
 def test_client_without_a_default_has_no_server(
@@ -1138,7 +1145,7 @@ def test_client_without_a_default_has_no_server(
     """A client naming no default server resolves to none."""
     r = _resolve_agent_config(tmp_path, monkeypatch, 'agent = "plain"\n')
     assert r.server_key is None
-    assert r.config["agent"]["server"] is False
+    assert r.config.agent.server is False
 
 
 def test_no_agent_defaults_to_claude(
@@ -1298,7 +1305,7 @@ def test_project_file_server_settings_warn_and_are_ignored(
     _write_project_file(tmp_path, _PROJECT_FILE_WITH_SERVER_SETTINGS)
     with caplog.at_level(logging.WARNING, logger="paddock"):
         r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert "server" not in r.config["agents"]["y"]
+    assert "server" not in r.config.agents["y"].model_fields_set
     assert _SERVER_SETTINGS_WARNING in [rec.getMessage() for rec in caplog.records]
 
 
@@ -1325,7 +1332,7 @@ def test_user_server_settings_reach_the_merged_config(
         tmp_path, monkeypatch, 'image = "i"\n[agents.y.server]\nimage = "img"\n'
     )
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["agents"]["y"]["server"]["image"] == "img"
+    assert r.config.agents["y"].server["image"] == "img"
 
 
 class _FakeClientC(_FakeAgent):
@@ -1444,7 +1451,7 @@ def test_project_file_cannot_grant_itself_access(
     )
     with caplog.at_level(logging.WARNING, logger="paddock"):
         r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
-    assert r.config["image"] == "user"
+    assert r.config.image == "user"
     assert [rec.getMessage() for rec in caplog.records] == [
         "project_toml: ignored config — only your user config may set it",
         (
@@ -1466,3 +1473,48 @@ def test_project_file_cannot_unlock_the_project_dir(
     _write_project_file(tmp_path, "[config]\nproject_dir_readonly = false\n")
     r = ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
     assert r.project_dir_readonly is True
+
+
+def test_resolve_returns_a_config_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The merged config reaches readers as the frozen model (ADR 031)."""
+    r = _resolve_agent_config(tmp_path, monkeypatch, "")
+    assert isinstance(r.config, Config)
+
+
+def test_resolve_reports_a_missing_image_as_field_required(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no image in any source, the merged pass names the missing field."""
+    _setup_home(tmp_path, monkeypatch, "")
+    with pytest.raises(ExceptionGroup) as excinfo:
+        ConfigLoader().resolve(_empty_parsed(), workdir=tmp_path, environ={})
+    assert [str(err) for err in excinfo.value.exceptions] == [
+        "[final:image] Field required"
+    ]
+
+
+def test_resolve_stores_the_default_server_on_the_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unnamed server is replaced by the client's default on the model."""
+    r = _resolve_agent_config(tmp_path, monkeypatch, 'agent = "paired"\n')
+    assert r.config.agent == AgentHalves(client="paired", server="srv")
+    assert r.server_key == "srv"
+
+
+def test_resolve_does_not_warn_for_server_only_agent_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An entry that sets only server draws no warning about extra_args."""
+    with caplog.at_level(logging.WARNING, logger="paddock"):
+        _resolve_agent_config(
+            tmp_path, monkeypatch, '[agents.nope.server]\nimage = "i"\n'
+        )
+    assert [rec.getMessage() for rec in caplog.records] == [
+        (
+            '[agents.nope.server] No server named "nope" is installed, so its '
+            "settings are ignored; installed servers: srv"
+        )
+    ]

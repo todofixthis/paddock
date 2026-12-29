@@ -11,6 +11,7 @@ from pytest_mock import MockerFixture, MockType
 from paddock.agents.servers import BaseServer, ServerConnection
 from paddock.config.errors import PaddockEnvironmentError
 from paddock.config.filters import VolumeSpec
+from paddock.config.model import BuildConfig
 from paddock.config.server_settings import ServerSettings
 from paddock.docker.server import SECRET_ENV, LaunchResult, ServerLauncher
 
@@ -444,12 +445,7 @@ def _image_source(mocker: MockerFixture) -> tuple[MockType, Mock]:
     return from_config, source
 
 
-BUILD: dict[str, Any] = {
-    "args": {},
-    "context": None,
-    "dockerfile": None,
-    "policy": "daily",
-}
+BUILD = BuildConfig(policy="daily")
 
 
 def test_image_is_prepared_only_on_create(

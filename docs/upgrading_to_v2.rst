@@ -44,7 +44,7 @@ paddock ignores your config in ``~/.config/paddock``
 .. code-block:: text
 
    Ignoring /home/alice/.config/paddock/config.toml because XDG_CONFIG_HOME is set; /home/alice/.local/config/paddock/config.toml does not exist, so no user config was read. Move /home/alice/.config/paddock/config.toml to /home/alice/.local/config/paddock/config.toml, or unset XDG_CONFIG_HOME.
-   [final:image] Non-empty value expected.
+   [final:image] Field required
 
 With ``XDG_CONFIG_HOME`` set to somewhere other than ``~/.config``, paddock 2
 reads only ``$XDG_CONFIG_HOME/paddock/config.toml``. paddock 1.1.0 fell back to
