@@ -270,7 +270,7 @@ says:
      - Default
      - Description
    * - ``OPENCODE_VERSION``
-     - ``2.6.7``
+     - ``2.7.0``
      - OpenCode version
 
 ``omnigent-claude.Dockerfile`` takes ``UBUNTU_VERSION``,
